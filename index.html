@@ -61,7 +61,20 @@
       <footer>OAuth token 由伺服器加密保存；檔案直接上傳至所選雲端。</footer>
     </main>
   </div>
-  <dialog id="previewDialog"><form method="dialog"><button class="icon-button dialog-close" aria-label="關閉">×</button></form><h2 id="previewName">檔案預覽</h2><img id="previewImage" alt="" hidden><p id="previewMessage"></p><a id="previewDownload" class="button button-primary" download>下載檔案</a></dialog>
+  <dialog id="previewDialog" aria-labelledby="previewName">
+    <form method="dialog"><button class="icon-button dialog-close" aria-label="關閉">×</button></form>
+    <h2 id="previewName">檔案預覽</h2>
+    <div class="preview-stage" id="previewStage" hidden><img id="previewImage" alt="" draggable="false"></div>
+    <p id="previewMessage"></p>
+    <div class="preview-actions">
+      <div class="preview-zoom-controls" id="previewZoomControls" hidden>
+        <button class="icon-button" id="zoomOutButton" type="button" aria-label="縮小相片">−</button>
+        <button class="icon-button" id="zoomResetButton" type="button">重設</button>
+        <button class="icon-button" id="zoomInButton" type="button" aria-label="放大相片">＋</button>
+      </div>
+      <a id="previewDownload" class="button button-primary" download>下載檔案</a>
+    </div>
+  </dialog>
   <div class="toast-region" id="toastRegion" aria-live="polite"></div>
 </body>
 </html>
