@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f5f7fb">
+  <meta name="description" content="集中瀏覽與管理 Google Drive 和 OneDrive。">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <title>雲端總管</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="stylesheet" href="./style.css">
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <a class="brand" href="./"><span class="brand-icon">☁</span><span><strong>雲端總管</strong><small>PERSONAL CLOUDS</small></span></a>
+      <p class="side-label">雲端帳戶</p>
+      <button class="provider-button all-button" data-provider="all" type="button"><span class="provider-mark all-mark">☁</span><span><strong>所有雲端</strong><small>統一檢視與搜尋</small></span></button>
+      <section class="provider-list" aria-label="雲端帳戶">
+        <button class="provider-button active" data-provider="google" type="button"><span class="provider-mark google-mark">G</span><span><strong>Google Drive</strong><small id="googleAccount">未連結</small></span><i id="googleStatus"></i></button>
+        <button class="provider-button" data-provider="onedrive" type="button"><span class="provider-mark ms-mark">◩</span><span><strong>OneDrive</strong><small id="onedriveAccount">未連結</small></span><i id="onedriveStatus"></i></button>
+      </section>
+      <div class="sidebar-note"><strong>同一個工作區</strong><p>各雲端的檔案仍留在原服務。連結帳戶後，可在這裡集中瀏覽和管理。</p></div>
+      <div class="sidebar-bottom"><span class="connection"><i id="connectionDot"></i><span id="connectionLabel">檢查連線</span></span><button class="quiet-button" id="disconnectButton" type="button" hidden>中斷目前帳戶</button></div>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <div><p class="eyebrow">PERSONAL CLOUD WORKSPACE</p><h1 id="providerTitle">Google Drive</h1></div>
+        <div class="top-actions">
+          <button class="button button-outline" id="connectButton" type="button">連結 Google Drive</button>
+          <button class="button button-primary" id="uploadButton" type="button" disabled>＋ 上傳檔案</button>
+          <input id="filePicker" type="file" multiple hidden>
+        </div>
+      </header>
+      <section class="intro">
+        <div><h2>你的檔案，集中管理。</h2><p>跨雲端搜尋、整理檔案；檔案本身仍由 Google 或 Microsoft 保管。</p></div>
+        <div class="account-summary"><span class="account-number" id="connectedCount">0</span><span>個已連結帳戶</span></div>
+      </section>
+      <section class="workspace">
+        <div class="workspace-heading">
+          <div><div class="breadcrumbs" id="breadcrumbs"><button type="button" data-folder="root">我的檔案</button></div><p id="fileSummary">連結帳戶即可開始</p></div>
+          <div class="toolbar">
+            <label class="search"><span aria-hidden="true">⌕</span><input id="searchInput" type="search" placeholder="搜尋目前雲端…" autocomplete="off"></label>
+            <button class="button button-outline" id="newFolderButton" type="button" disabled>＋ 新資料夾</button>
+            <button class="button button-outline" id="moveButton" type="button" disabled>移動所選 <span id="selectionCount">0</span></button>
+            <button class="icon-button" id="refreshButton" type="button" aria-label="重新整理" title="重新整理">↻</button>
+          </div>
+        </div>
+        <div class="notice" id="notice" role="status" hidden></div>
+        <div class="file-table-wrap">
+          <table>
+            <thead><tr><th class="check-column"><span class="sr-only">選取</span></th><th>名稱</th><th>雲端</th><th>修改時間</th><th>大小</th><th><span class="sr-only">操作</span></th></tr></thead>
+            <tbody id="fileRows"></tbody>
+          </table>
+          <div class="state-panel" id="statePanel"><div class="state-icon">☁</div><h3 id="stateTitle">先連結一個雲端帳戶</h3><p id="stateDescription">登入後即可在同一個介面瀏覽你的檔案。</p></div>
+          <div class="loading" id="loading" hidden><span class="spinner"></span>正在讀取檔案…</div>
+        </div>
+        <div class="table-footer"><span id="resultCount">—</span><button class="quiet-button" id="loadMoreButton" type="button" hidden>載入更多</button></div>
+      </section>
+      <footer>OAuth token 由伺服器加密保存；檔案直接上傳至所選雲端。</footer>
+    </main>
+  </div>
+  <dialog id="previewDialog"><form method="dialog"><button class="icon-button dialog-close" aria-label="關閉">×</button></form><h2 id="previewName">檔案預覽</h2><img id="previewImage" alt="" hidden><p id="previewMessage"></p><a id="previewDownload" class="button button-primary" download>下載檔案</a></dialog>
+  <div class="toast-region" id="toastRegion" aria-live="polite"></div>
+</body>
+</html>

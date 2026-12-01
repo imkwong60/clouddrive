@@ -1,0 +1,19 @@
+{
+  "name": "雲端總管",
+  "short_name": "雲端總管",
+  "description": "集中瀏覽與管理 Google Drive 和 OneDrive",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f5f7fb",
+  "theme_color": "#f5f7fb",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

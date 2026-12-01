@@ -1,0 +1,797 @@
+"use strict";
+
+(() => {
+  const DB_NAME = "cloud-manager-local";
+  const DB_VERSION = 1;
+  const CHUNK_SIZE = 10 * 1024 * 1024;
+  const ACCOUNTS_KEY = "cloud-manager.accounts";
+  const state = {
+    provider: "all",
+    providers: {},
+    folderId: "root",
+    folderName: "",
+    breadcrumbs: [],
+    items: [],
+    nextPageToken: null,
+    search: "",
+    selected: new Map(),
+    loading: false,
+    loadId: 0
+  };
+  const $ = (selector) => document.querySelector(selector);
+  const ui = {
+    rows: $("#fileRows"),
+    panel: $("#statePanel"),
+    panelTitle: $("#stateTitle"),
+    panelDescription: $("#stateDescription"),
+    loading: $("#loading"),
+    notice: $("#notice"),
+    summary: $("#fileSummary"),
+    resultCount: $("#resultCount"),
+    breadcrumbs: $("#breadcrumbs"),
+    search: $("#searchInput"),
+    connect: $("#connectButton"),
+    upload: $("#uploadButton"),
+    picker: $("#filePicker"),
+    newFolder: $("#newFolderButton"),
+    move: $("#moveButton"),
+    selectionCount: $("#selectionCount"),
+    loadMore: $("#loadMoreButton"),
+    title: $("#providerTitle"),
+    disconnect: $("#disconnectButton"),
+    toast: $("#toastRegion"),
+    preview: $("#previewDialog"),
+    previewName: $("#previewName"),
+    previewImage: $("#previewImage"),
+    previewMessage: $("#previewMessage"),
+    previewDownload: $("#previewDownload")
+  };
+
+  function openDb() {
+    return new Promise((resolve, reject) => {
+      const request = indexedDB.open(DB_NAME, DB_VERSION);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains("snapshots")) db.createObjectStore("snapshots", { keyPath: "key" });
+        if (!db.objectStoreNames.contains("uploads")) db.createObjectStore("uploads", { keyPath: "id", autoIncrement: true });
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error || new Error("無法開啟離線儲存空間。"));
+    });
+  }
+
+  async function dbRequest(storeName, mode, action) {
+    const db = await openDb();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(storeName, mode);
+      let request;
+      try {
+        request = action(transaction.objectStore(storeName));
+      } catch (error) {
+        db.close();
+        reject(error);
+        return;
+      }
+      transaction.oncomplete = () => {
+        resolve(request ? request.result : undefined);
+        db.close();
+      };
+      transaction.onerror = () => {
+        reject(transaction.error || new Error("離線儲存操作失敗。"));
+        db.close();
+      };
+      transaction.onabort = () => {
+        reject(transaction.error || new Error("離線儲存操作已中止。"));
+        db.close();
+      };
+    });
+  }
+
+  function snapshotKey(provider, folderId, query) {
+    return [provider, folderId, query.toLocaleLowerCase()].join("|");
+  }
+
+  async function getSnapshot(provider, folderId, query) {
+    return dbRequest("snapshots", "readonly", (store) => store.get(snapshotKey(provider, folderId, query)));
+  }
+
+  async function saveSnapshot(provider, folderId, query, items) {
+    return dbRequest("snapshots", "readwrite", (store) => store.put({
+      key: snapshotKey(provider, folderId, query),
+      items,
+      savedAt: Date.now()
+    }));
+  }
+
+  async function callApi(url, options = {}) {
+    const response = await fetch(url, { credentials: "same-origin", cache: "no-store", ...options });
+    const contentType = response.headers.get("content-type") || "";
+    const payload = contentType.includes("application/json") ? await response.json() : null;
+    if (!response.ok) {
+      const error = new Error((payload && payload.error) || "伺服器要求失敗（" + response.status + "）。");
+      error.statusCode = response.status;
+      throw error;
+    }
+    return payload;
+  }
+
+  function toast(message, error = false) {
+    const node = document.createElement("div");
+    node.className = "toast" + (error ? " error" : "");
+    node.textContent = message;
+    ui.toast.append(node);
+    window.setTimeout(() => node.remove(), 4800);
+  }
+
+  function setNotice(message, type = "") {
+    ui.notice.textContent = message;
+    ui.notice.className = "notice" + (type ? " " + type : "");
+    ui.notice.hidden = !message;
+  }
+
+  function connectedProviders() {
+    return ["google", "onedrive"].filter((provider) => state.providers[provider]);
+  }
+
+  function providerLabel(provider) {
+    return provider === "google" ? "Google Drive" : "OneDrive";
+  }
+
+  function updateHeader() {
+    const current = state.provider === "all" ? "所有雲端" : providerLabel(state.provider);
+    ui.title.textContent = current;
+    ui.connect.textContent = state.providers[state.provider]
+      ? "已連結 " + providerLabel(state.provider)
+      : "連結 " + providerLabel(state.provider === "all" ? "google" : state.provider);
+    ui.connect.hidden = state.provider === "all" || Boolean(state.providers[state.provider]);
+    ui.upload.disabled = state.provider === "all" || !state.providers[state.provider];
+    ui.newFolder.disabled = state.provider === "all" || !state.providers[state.provider];
+    ui.disconnect.hidden = state.provider === "all" || !state.providers[state.provider];
+    document.querySelectorAll(".provider-button").forEach((button) => {
+      button.classList.toggle("active", button.dataset.provider === state.provider);
+    });
+    for (const provider of ["google", "onedrive"]) {
+      const account = state.providers[provider];
+      $("#" + provider + "Account").textContent = account ? (account.email || account.name || "已連結") : "未連結";
+      $("#" + provider + "Status").classList.toggle("connected", Boolean(account));
+    }
+    $("#connectedCount").textContent = String(connectedProviders().length);
+    const online = navigator.onLine;
+    $("#connectionLabel").textContent = online ? "線上" : "離線";
+    $("#connectionDot").classList.toggle("online", online);
+  }
+
+  function showPanel(title, description) {
+    ui.panel.hidden = false;
+    ui.panelTitle.textContent = title;
+    ui.panelDescription.textContent = description;
+  }
+
+  function setLoading(loading) {
+    state.loading = loading;
+    ui.loading.hidden = !loading;
+    ui.rows.hidden = loading;
+    if (loading) ui.panel.hidden = true;
+  }
+
+  function apiListUrl(provider, folderId, query, pageToken) {
+    const params = new URLSearchParams({ provider, action: "list", folderId });
+    if (query) params.set("q", query);
+    if (pageToken) params.set("pageToken", pageToken);
+    return "/api/cloud?" + params.toString();
+  }
+
+  async function requestProviderList(provider, folderId, query, pageToken = "") {
+    const data = await callApi(apiListUrl(provider, folderId, query, pageToken));
+    return {
+      items: data.items.map((item) => ({ ...item, provider })),
+      nextPageToken: data.nextPageToken
+    };
+  }
+
+  async function loadFiles(options = {}) {
+    const loadId = ++state.loadId;
+    const view = {
+      provider: state.provider,
+      folderId: state.folderId,
+      search: state.search
+    };
+    const firstPage = !options.more;
+    if (firstPage) {
+      state.items = [];
+      state.nextPageToken = null;
+      ui.rows.replaceChildren();
+      ui.loadMore.hidden = true;
+    }
+    if (state.provider !== "all" && !state.providers[state.provider]) {
+      state.items = [];
+      ui.rows.replaceChildren();
+      setLoading(false);
+      ui.summary.textContent = "連結帳戶即可開始";
+      ui.resultCount.textContent = "—";
+      showPanel("尚未連結 " + providerLabel(state.provider), "使用右上方按鈕連結帳戶，並授權檔案存取。");
+      return;
+    }
+    if (state.provider === "all" && connectedProviders().length === 0) {
+      state.items = [];
+      ui.rows.replaceChildren();
+      setLoading(false);
+      ui.summary.textContent = "連結帳戶即可開始";
+      ui.resultCount.textContent = "—";
+      showPanel("先連結一個雲端帳戶", "登入後即可在同一個介面瀏覽你的檔案。");
+      return;
+    }
+
+    if (firstPage) setLoading(true);
+    setNotice("");
+    try {
+      const providers = view.provider === "all" ? connectedProviders() : [view.provider];
+      const requestedProviders = options.more
+        ? providers.filter((provider) => state.nextPageToken && state.nextPageToken[provider])
+        : providers;
+      const results = await Promise.all(requestedProviders.map(async (provider) => {
+        try {
+          return {
+            provider,
+            page: await requestProviderList(
+              provider,
+              view.folderId,
+              view.search,
+              options.more ? state.nextPageToken[provider] : ""
+            )
+          };
+        } catch (error) {
+          error.provider = provider;
+          return { provider, error };
+        }
+      }));
+      if (loadId !== state.loadId) return;
+      const failed = results.filter((result) => result.error);
+      const expiredProviders = failed.filter((result) => result.error.statusCode === 401).map((result) => result.provider);
+      if (expiredProviders.length) {
+        expiredProviders.forEach((provider) => {
+          delete state.providers[provider];
+          for (const [key, selected] of state.selected) {
+            if (selected.provider === provider) state.selected.delete(key);
+          }
+        });
+        updateHeader();
+        updateSelection();
+        try { localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(state.providers)); } catch (storageError) {
+          console.warn("Could not update cached cloud account labels:", storageError);
+        }
+      }
+      const successful = results.filter((result) => result.page);
+      if (!successful.length && failed.length) throw failed[0].error;
+      const pages = successful.map((result) => result.page);
+      const incoming = pages.flatMap((page) => page.items);
+      const nextTokens = options.more ? { ...state.nextPageToken } : {};
+      successful.forEach((result) => { nextTokens[result.provider] = result.page.nextPageToken; });
+      state.nextPageToken = nextTokens;
+      state.items = options.more ? state.items.concat(incoming) : incoming;
+      state.items.sort((a, b) => Number(b.isFolder) - Number(a.isFolder) || a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+      try {
+        await saveSnapshot(view.provider, view.folderId, view.search, state.items);
+      } catch (error) {
+        console.error("Could not save an offline file snapshot:", error);
+        setNotice("檔案已載入，但無法儲存離線快取：" + error.message, "error");
+      }
+      if (loadId !== state.loadId) return;
+      renderItems();
+      const totalPagesAvailable = Object.values(state.nextPageToken).some(Boolean);
+      ui.loadMore.hidden = !totalPagesAvailable;
+      ui.summary.textContent = (state.search ? "搜尋結果" : "目前資料夾") + " · " + state.items.length + " 項";
+      ui.resultCount.textContent = state.items.length + " 個項目";
+      if (!state.items.length) showPanel(state.search ? "找不到符合的檔案" : "這裡目前是空的", state.search ? "試試其他關鍵字。" : "你可以上傳檔案或建立資料夾。");
+      else ui.panel.hidden = true;
+      if (failed.length) {
+        setNotice("部分雲端暫時無法載入：" + failed.map((result) => providerLabel(result.provider) + "（" + result.error.message + "）").join("；"), "error");
+      }
+      if (!navigator.onLine) setNotice("離線檢視：顯示上次成功載入的檔案清單。", "offline");
+    } catch (error) {
+      if (loadId !== state.loadId) return;
+      if (options.more) {
+        setNotice("無法載入更多檔案：" + error.message, "error");
+        return;
+      }
+      if (!navigator.onLine || error instanceof TypeError) {
+        let cached;
+        try {
+          cached = await getSnapshot(view.provider, view.folderId, view.search);
+        } catch (cacheError) {
+          console.error("Could not read the offline file snapshot:", cacheError);
+          setNotice("無法讀取離線快取：" + cacheError.message, "error");
+        }
+        if (loadId !== state.loadId) return;
+        if (cached) {
+          state.items = cached.items;
+          state.nextPageToken = {};
+          renderItems();
+          ui.summary.textContent = "離線快取 · " + state.items.length + " 項";
+          ui.resultCount.textContent = state.items.length + " 個項目";
+          ui.loadMore.hidden = true;
+          setNotice("目前離線，這是 " + new Date(cached.savedAt).toLocaleString() + " 的快取清單。", "offline");
+          if (!state.items.length) showPanel("離線快取是空的", "重新連線並開啟此資料夾後，清單才會儲存供離線查看。");
+        } else {
+          state.items = [];
+          ui.rows.replaceChildren();
+          ui.loadMore.hidden = true;
+          showPanel("無法載入檔案", "此資料夾尚無離線快取；請連線後重試。");
+          setNotice("離線時沒有可用的檔案清單。", "offline");
+        }
+      } else {
+        state.items = [];
+        ui.rows.replaceChildren();
+        if (error.statusCode === 401 && error.provider) {
+          delete state.providers[error.provider];
+          for (const [key, selected] of state.selected) {
+            if (selected.provider === error.provider) state.selected.delete(key);
+          }
+          updateHeader();
+          updateSelection();
+          try { localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(state.providers)); } catch (storageError) {
+            console.warn("Could not update cached cloud account labels:", storageError);
+          }
+        }
+        setNotice(error.message, "error");
+        showPanel("載入失敗", error.message);
+      }
+    } finally {
+      if (loadId === state.loadId) setLoading(false);
+    }
+  }
+
+  function formatSize(size) {
+    if (!size) return "—";
+    const units = ["B", "KB", "MB", "GB", "TB"];
+    let value = size;
+    let unit = 0;
+    while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit += 1; }
+    return value.toLocaleString(undefined, { maximumFractionDigits: 1 }) + " " + units[unit];
+  }
+
+  function formatDate(value) {
+    return value ? new Date(value).toLocaleDateString() : "—";
+  }
+
+  function makeButton(label, action, className = "") {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    button.dataset.action = action;
+    if (className) button.className = className;
+    return button;
+  }
+
+  function renderItems() {
+    ui.rows.replaceChildren();
+    for (const item of state.items) {
+      const row = document.createElement("tr");
+      const key = item.provider + ":" + item.id;
+      const checkCell = document.createElement("td");
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.checked = state.selected.has(key);
+      checkbox.setAttribute("aria-label", "選取 " + item.name);
+      checkbox.dataset.select = key;
+      checkCell.append(checkbox);
+
+      const nameCell = document.createElement("td");
+      const nameWrap = document.createElement("div");
+      nameWrap.className = "file-name";
+      const icon = document.createElement("span");
+      icon.className = "file-type-icon";
+      icon.textContent = item.isFolder ? "▰" : (item.mimeType && item.mimeType.startsWith("image/") ? "▧" : "▤");
+      const nameButton = makeButton(item.name, item.isFolder ? "open" : "preview");
+      nameButton.dataset.id = item.id;
+      nameButton.dataset.provider = item.provider;
+      nameButton.title = item.name;
+      nameWrap.append(icon, nameButton);
+      nameCell.append(nameWrap);
+
+      const cloudCell = document.createElement("td");
+      const tag = document.createElement("span");
+      tag.className = "provider-tag";
+      tag.textContent = providerLabel(item.provider);
+      cloudCell.append(tag);
+
+      const dateCell = document.createElement("td");
+      dateCell.textContent = formatDate(item.modifiedTime);
+      const sizeCell = document.createElement("td");
+      sizeCell.textContent = item.isFolder ? "—" : formatSize(item.size);
+
+      const actionCell = document.createElement("td");
+      const actions = document.createElement("div");
+      actions.className = "row-actions";
+      if (item.isFolder) {
+        const open = makeButton("開啟", "open");
+        open.dataset.id = item.id;
+        open.dataset.provider = item.provider;
+        actions.append(open);
+      } else {
+        if ((item.mimeType || "").startsWith("image/")) {
+          const previewButton = makeButton("預覽", "preview");
+          previewButton.dataset.id = item.id;
+          previewButton.dataset.provider = item.provider;
+          actions.append(previewButton);
+        }
+        const download = document.createElement("a");
+        download.textContent = "下載";
+        download.href = cloudUrl(item.provider, "download", item.id);
+        actions.append(download);
+      }
+      const rename = makeButton("重新命名", "rename");
+      const remove = makeButton("刪除", "delete");
+      rename.dataset.id = item.id;
+      remove.dataset.id = item.id;
+      actions.append(rename, remove);
+      actionCell.append(actions);
+      row.append(checkCell, nameCell, cloudCell, dateCell, sizeCell, actionCell);
+      ui.rows.append(row);
+    }
+    updateSelection();
+    ui.panel.hidden = state.items.length > 0;
+  }
+
+  function updateBreadcrumbs() {
+    ui.breadcrumbs.replaceChildren();
+    const rootLabel = state.search ? "搜尋結果" : state.provider === "all" ? "所有雲端" : "我的檔案";
+    const root = document.createElement("button");
+    root.type = "button";
+    root.textContent = rootLabel;
+    root.dataset.depth = "-1";
+    ui.breadcrumbs.append(root);
+    state.breadcrumbs.forEach((folder, index) => {
+      const divider = document.createElement("span");
+      divider.textContent = "/";
+      divider.setAttribute("aria-hidden", "true");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = folder.name;
+      button.dataset.depth = String(index);
+      ui.breadcrumbs.append(divider, button);
+    });
+  }
+
+  function cloudUrl(provider, action, id) {
+    return "/api/cloud?" + new URLSearchParams({ provider, action, id }).toString();
+  }
+
+  function updateSelection() {
+    ui.selectionCount.textContent = String(state.selected.size);
+    const providers = new Set(Array.from(state.selected.values()).map((item) => item.provider));
+    const movable = providers.size === 1 && state.provider !== "all" && providers.has(state.provider);
+    ui.move.disabled = !movable || state.selected.size === 0 || !state.providers[state.provider];
+  }
+
+  async function mutate(action, payload, provider = state.provider) {
+    const data = await callApi("/api/cloud?provider=" + encodeURIComponent(provider) + "&action=" + encodeURIComponent(action), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    return data;
+  }
+
+  function navigateTo(item) {
+    const resetPath = state.provider === "all" || Boolean(state.search);
+    state.provider = item.provider;
+    if (resetPath) state.breadcrumbs = [];
+    state.breadcrumbs.push({ id: item.id, name: item.name });
+    state.folderId = item.id;
+    state.folderName = item.name;
+    state.nextPageToken = null;
+    state.search = "";
+    ui.search.value = "";
+    updateHeader();
+    updateBreadcrumbs();
+    loadFiles();
+  }
+
+  function navigateBreadcrumb(depth) {
+    if (depth < 0) {
+      state.breadcrumbs = [];
+      state.folderId = "root";
+      state.folderName = "";
+      state.search = "";
+      ui.search.value = "";
+      if (state.provider === "all") state.selected.clear();
+    } else {
+      state.breadcrumbs = state.breadcrumbs.slice(0, depth + 1);
+      const current = state.breadcrumbs[state.breadcrumbs.length - 1];
+      state.folderId = current.id;
+      state.folderName = current.name;
+    }
+    state.nextPageToken = null;
+    updateBreadcrumbs();
+    loadFiles();
+  }
+
+  async function handleItemAction(action, button) {
+    const id = button.dataset.id;
+    const provider = button.dataset.provider || button.closest("tr").querySelector("[data-select]").dataset.select.split(":")[0];
+    const item = state.items.find((entry) => entry.id === id && entry.provider === provider);
+    if (action === "open" && item) return navigateTo(item);
+    if (action === "preview" && item) return preview(item);
+    if (action === "rename" && item) {
+      const name = window.prompt("輸入新的檔案名稱：", item.name);
+      if (!name || name === item.name) return;
+      try {
+        await mutate("rename", { id, name }, provider);
+        toast("已重新命名。");
+        await loadFiles();
+      } catch (error) { toast(error.message, true); }
+      return;
+    }
+    if (action === "delete" && item) {
+      if (!window.confirm("確定要從 " + providerLabel(provider) + " 刪除「" + item.name + "」？")) return;
+      try {
+        await mutate("delete", { id }, provider);
+        state.selected.delete(provider + ":" + id);
+        toast("檔案已刪除。");
+        await loadFiles();
+      } catch (error) { toast(error.message, true); }
+    }
+  }
+
+  function preview(item) {
+    const url = cloudUrl(item.provider, "preview", item.id);
+    ui.previewName.textContent = item.name;
+    ui.previewDownload.href = cloudUrl(item.provider, "download", item.id);
+    ui.previewImage.hidden = !(item.mimeType || "").startsWith("image/");
+    ui.previewImage.alt = item.name;
+    ui.previewImage.src = ui.previewImage.hidden ? "" : url;
+    ui.previewMessage.textContent = ui.previewImage.hidden ? "此檔案類型不支援直接預覽，請下載檔案。" : "";
+    ui.preview.showModal();
+  }
+
+  async function createFolder() {
+    const name = window.prompt("新資料夾名稱：");
+    if (!name || !name.trim()) return;
+    try {
+      await mutate("create-folder", { name: name.trim(), parentId: state.folderId });
+      toast("資料夾已建立。");
+      await loadFiles();
+    } catch (error) { toast(error.message, true); }
+  }
+
+  async function moveSelected() {
+    const entries = Array.from(state.selected.values());
+    if (!entries.length || state.provider === "all") return;
+    const provider = entries[0].provider;
+    if (entries.some((entry) => entry.provider !== provider)) {
+      toast("一次只能移動同一個雲端的檔案。", true);
+      return;
+    }
+    if (entries.some((entry) => entry.id === state.folderId)) {
+      toast("不能將資料夾移入自身。", true);
+      return;
+    }
+    if (!window.confirm("將 " + entries.length + " 個項目移至「" + (state.folderName || "我的檔案") + "」？")) return;
+    try {
+      for (const entry of entries) await mutate("move", { id: entry.id, parentId: state.folderId }, provider);
+      state.selected.clear();
+      toast("項目已移動。");
+      await loadFiles();
+    } catch (error) { toast(error.message, true); }
+  }
+
+  async function uploadFile(file, provider, parentId) {
+    if (!file.size) {
+      await mutate("upload-empty", { name: file.name, mimeType: file.type || "application/octet-stream", parentId }, provider);
+      return;
+    }
+    const { uploadUrl, chunkSize = CHUNK_SIZE } = await mutate("upload-session", {
+      name: file.name,
+      mimeType: file.type || "application/octet-stream",
+      size: file.size,
+      parentId
+    }, provider);
+    for (let start = 0; start < file.size; start += chunkSize) {
+      const end = Math.min(start + chunkSize, file.size);
+      const chunk = file.slice(start, end);
+      const response = await fetch(uploadUrl, {
+        method: "PUT",
+        headers: {
+          "Content-Type": file.type || "application/octet-stream",
+          "Content-Range": "bytes " + start + "-" + (end - 1) + "/" + file.size
+        },
+        body: chunk
+      });
+      if (!response.ok && response.status !== 308) {
+        const detail = await response.text().catch(() => "");
+        throw new Error("上傳「" + file.name + "」失敗（" + response.status + "）" + (detail ? "：" + detail.slice(0, 180) : "。"));
+      }
+    }
+  }
+
+  async function queueUpload(file, provider, parentId) {
+    return dbRequest("uploads", "readwrite", (store) => store.add({
+      name: file.name,
+      size: file.size,
+      type: file.type,
+      blob: file,
+      provider,
+      parentId,
+      queuedAt: Date.now()
+    }));
+  }
+
+  async function uploadFiles(files) {
+    const provider = state.provider;
+    const parentId = state.folderId;
+    if (provider === "all" || !state.providers[provider]) {
+      toast("請先切換到已連結的雲端帳戶。", true);
+      return;
+    }
+    for (const file of files) {
+      if (!navigator.onLine) {
+        try {
+          await queueUpload(file, provider, parentId);
+          toast("「" + file.name + "」已加入離線上傳佇列。");
+        } catch (error) { toast(error.message, true); }
+        continue;
+      }
+      try {
+        setNotice("正在上傳「" + file.name + "」…");
+        await uploadFile(file, provider, parentId);
+        toast("「" + file.name + "」已上傳。");
+      } catch (error) { toast(error.message, true); }
+    }
+    setNotice("");
+    await loadFiles();
+  }
+
+  async function flushUploadQueue() {
+    if (!navigator.onLine) return;
+    let uploads;
+    try {
+      uploads = await dbRequest("uploads", "readonly", (store) => store.getAll());
+    } catch (error) {
+      setNotice("無法讀取離線上傳佇列：" + error.message, "error");
+      return;
+    }
+    for (const upload of uploads) {
+      if (!state.providers[upload.provider]) continue;
+      try {
+        const file = new File([upload.blob], upload.name, { type: upload.type || "application/octet-stream" });
+        setNotice("恢復上傳「" + upload.name + "」…");
+        await uploadFile(file, upload.provider, upload.parentId);
+        await dbRequest("uploads", "readwrite", (store) => store.delete(upload.id));
+        toast("「" + upload.name + "」已完成離線上傳。");
+      } catch (error) {
+        setNotice("離線佇列中的「" + upload.name + "」上傳失敗：" + error.message, "error");
+        break;
+      }
+    }
+    if (ui.notice.textContent.startsWith("恢復上傳")) setNotice("");
+    if (uploads.length) loadFiles();
+  }
+
+  async function refreshSession() {
+    try {
+      const data = await callApi("/api/auth/session");
+      state.providers = data.providers || {};
+      try {
+        localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(state.providers));
+      } catch (storageError) {
+        console.warn("Could not cache connected cloud account labels:", storageError);
+      }
+      updateHeader();
+      updateBreadcrumbs();
+      await loadFiles();
+      await flushUploadQueue();
+    } catch (error) {
+      let cachedAccounts = null;
+      try { cachedAccounts = JSON.parse(localStorage.getItem(ACCOUNTS_KEY) || "null"); } catch (parseError) {
+        console.error("Could not read the cached account list:", parseError);
+      }
+      if ((!navigator.onLine || error instanceof TypeError) && cachedAccounts) {
+        state.providers = cachedAccounts;
+        updateHeader();
+        await loadFiles();
+      } else {
+        setNotice("無法讀取帳戶狀態：" + error.message, "error");
+        showPanel("無法連接服務", "請確認部署已設定 Vercel Functions，並重新整理。");
+      }
+    }
+  }
+
+  document.querySelectorAll(".provider-button").forEach((button) => {
+    button.addEventListener("click", () => {
+      state.provider = button.dataset.provider;
+      state.folderId = "root";
+      state.folderName = "";
+      state.breadcrumbs = [];
+      state.search = "";
+      state.nextPageToken = null;
+      state.selected.clear();
+      ui.search.value = "";
+      updateHeader();
+      updateBreadcrumbs();
+      loadFiles();
+    });
+  });
+  ui.connect.addEventListener("click", () => {
+    if (state.provider === "google") window.location.assign("/api/auth/google/start");
+    if (state.provider === "onedrive") window.location.assign("/api/auth/onedrive/start");
+  });
+  ui.disconnect.addEventListener("click", async () => {
+    if (!window.confirm("中斷 " + providerLabel(state.provider) + " 連結？")) return;
+    try {
+      await callApi("/api/auth/logout?provider=" + encodeURIComponent(state.provider), { method: "POST" });
+      delete state.providers[state.provider];
+      try { localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(state.providers)); } catch (storageError) {
+        console.warn("Could not update cached cloud account labels:", storageError);
+      }
+      state.selected.clear();
+      updateHeader();
+      await loadFiles();
+      toast("帳戶已中斷連結。");
+    } catch (error) { toast(error.message, true); }
+  });
+  ui.upload.addEventListener("click", () => ui.picker.click());
+  ui.picker.addEventListener("change", () => {
+    const files = Array.from(ui.picker.files || []);
+    ui.picker.value = "";
+    if (files.length) uploadFiles(files);
+  });
+  ui.newFolder.addEventListener("click", createFolder);
+  ui.move.addEventListener("click", moveSelected);
+  $("#refreshButton").addEventListener("click", () => loadFiles());
+  $("#loadMoreButton").addEventListener("click", () => loadFiles({ more: true }));
+  ui.search.addEventListener("input", () => {
+    window.clearTimeout(ui.search.timer);
+    ui.search.timer = window.setTimeout(() => {
+      state.search = ui.search.value.trim();
+      state.nextPageToken = null;
+      state.selected.clear();
+      state.folderId = "root";
+      state.folderName = "";
+      state.breadcrumbs = [];
+      updateBreadcrumbs();
+      loadFiles();
+    }, 250);
+  });
+  ui.rows.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-action]");
+    if (button) handleItemAction(button.dataset.action, button);
+  });
+  ui.rows.addEventListener("change", (event) => {
+    const checkbox = event.target.closest("[data-select]");
+    if (!checkbox) return;
+    const [provider, ...idParts] = checkbox.dataset.select.split(":");
+    const key = checkbox.dataset.select;
+    const item = state.items.find((entry) => entry.provider === provider && entry.id === idParts.join(":"));
+    if (checkbox.checked && item) state.selected.set(key, { id: item.id, provider });
+    else state.selected.delete(key);
+    updateSelection();
+  });
+  ui.breadcrumbs.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-depth]");
+    if (button) navigateBreadcrumb(Number(button.dataset.depth));
+  });
+  ui.preview.addEventListener("click", (event) => {
+    if (event.target === ui.preview) ui.preview.close();
+  });
+  ui.previewImage.addEventListener("error", () => {
+    ui.previewMessage.textContent = "無法預覽此檔案，請下載後開啟。";
+  });
+  window.addEventListener("online", () => {
+    updateHeader();
+    flushUploadQueue();
+    loadFiles();
+  });
+  window.addEventListener("offline", updateHeader);
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("./sw.js").catch((error) => console.error("Service worker registration failed:", error));
+  }
+  const authError = new URLSearchParams(window.location.search).get("authError");
+  if (authError) {
+    toast("帳戶連結失敗，請檢查 OAuth 設定後再試。", true);
+    window.history.replaceState({}, document.title, window.location.pathname + window.location.hash);
+  }
+  updateHeader();
+  updateBreadcrumbs();
+  refreshSession();
+})();
