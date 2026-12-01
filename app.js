@@ -51,8 +51,10 @@
     previewZoomControls: $("#previewZoomControls"),
     zoomOut: $("#zoomOutButton"),
     zoomReset: $("#zoomResetButton"),
-    zoomIn: $("#zoomInButton")
+    zoomIn: $("#zoomInButton"),
+    viewportMeta: $("#viewportMeta")
   };
+  const defaultViewportContent = ui.viewportMeta.content;
   const previewZoom = {
     scale: 1,
     x: 0,
@@ -560,7 +562,24 @@
     ui.previewMessage.textContent = ui.previewImage.hidden ? "此檔案類型不支援直接預覽，請下載檔案。" : "";
     ui.previewZoomControls.hidden = ui.previewImage.hidden;
     resetPreviewZoom();
+    lockNativePageZoom();
     ui.preview.showModal();
+  }
+
+  function preventNativeZoom(event) {
+    if (ui.preview.open && event.cancelable) event.preventDefault();
+  }
+
+  function lockNativePageZoom() {
+    ui.viewportMeta.content = defaultViewportContent + ", maximum-scale=1, user-scalable=no";
+    document.addEventListener("gesturestart", preventNativeZoom, { passive: false });
+    document.addEventListener("gesturechange", preventNativeZoom, { passive: false });
+  }
+
+  function unlockNativePageZoom() {
+    ui.viewportMeta.content = defaultViewportContent;
+    document.removeEventListener("gesturestart", preventNativeZoom);
+    document.removeEventListener("gesturechange", preventNativeZoom);
   }
 
   function applyPreviewZoom() {
@@ -928,7 +947,10 @@
   ui.zoomIn.addEventListener("click", () => zoomPreviewBy(1.5));
   ui.zoomOut.addEventListener("click", () => zoomPreviewBy(1 / 1.5));
   ui.zoomReset.addEventListener("click", resetPreviewZoom);
-  ui.preview.addEventListener("close", resetPreviewZoom);
+  ui.preview.addEventListener("close", () => {
+    unlockNativePageZoom();
+    resetPreviewZoom();
+  });
   window.addEventListener("resize", applyPreviewZoom);
   window.addEventListener("online", () => {
     updateHeader();
