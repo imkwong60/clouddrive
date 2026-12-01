@@ -8,7 +8,7 @@
 }
 
 * { box-sizing: border-box; }
-body { margin: 0; min-width: 320px; min-height: 100vh; }
+body { margin: 0; min-width: 320px; min-height: 100vh; touch-action: pan-x pan-y; }
 button, input { font: inherit; }
 button { cursor: pointer; }
 .app { min-height: 100vh; display: grid; grid-template-columns: 260px minmax(0, 1fr); }
