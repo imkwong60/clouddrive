@@ -4,6 +4,8 @@
   const DB_NAME = "cloud-manager-local";
   const DB_VERSION = 1;
   const CHUNK_SIZE = 10 * 1024 * 1024;
+  const MIN_PREVIEW_SCALE = 1;
+  const MAX_PREVIEW_SCALE = 5;
   const ACCOUNTS_KEY = "cloud-manager.accounts";
   const state = {
     provider: "all",
@@ -42,9 +44,22 @@
     toast: $("#toastRegion"),
     preview: $("#previewDialog"),
     previewName: $("#previewName"),
+    previewStage: $("#previewStage"),
     previewImage: $("#previewImage"),
     previewMessage: $("#previewMessage"),
-    previewDownload: $("#previewDownload")
+    previewDownload: $("#previewDownload"),
+    previewZoomControls: $("#previewZoomControls"),
+    zoomOut: $("#zoomOutButton"),
+    zoomReset: $("#zoomResetButton"),
+    zoomIn: $("#zoomInButton")
+  };
+  const previewZoom = {
+    scale: 1,
+    x: 0,
+    y: 0,
+    pointers: new Map(),
+    pinch: null,
+    drag: null
   };
 
   function openDb() {
@@ -539,10 +554,137 @@
     ui.previewName.textContent = item.name;
     ui.previewDownload.href = cloudUrl(item.provider, "download", item.id);
     ui.previewImage.hidden = !(item.mimeType || "").startsWith("image/");
+    ui.previewStage.hidden = ui.previewImage.hidden;
     ui.previewImage.alt = item.name;
     ui.previewImage.src = ui.previewImage.hidden ? "" : url;
     ui.previewMessage.textContent = ui.previewImage.hidden ? "此檔案類型不支援直接預覽，請下載檔案。" : "";
+    ui.previewZoomControls.hidden = ui.previewImage.hidden;
+    resetPreviewZoom();
     ui.preview.showModal();
+  }
+
+  function applyPreviewZoom() {
+    previewZoom.scale = Math.max(MIN_PREVIEW_SCALE, Math.min(MAX_PREVIEW_SCALE, previewZoom.scale));
+    if (previewZoom.scale === MIN_PREVIEW_SCALE) {
+      previewZoom.x = 0;
+      previewZoom.y = 0;
+    }
+    const stageWidth = ui.previewStage.clientWidth;
+    const stageHeight = ui.previewStage.clientHeight;
+    const imageWidth = ui.previewImage.offsetWidth * previewZoom.scale;
+    const imageHeight = ui.previewImage.offsetHeight * previewZoom.scale;
+    const maxX = Math.max(0, (imageWidth - stageWidth) / 2);
+    const maxY = Math.max(0, (imageHeight - stageHeight) / 2);
+    previewZoom.x = Math.max(-maxX, Math.min(maxX, previewZoom.x));
+    previewZoom.y = Math.max(-maxY, Math.min(maxY, previewZoom.y));
+    ui.previewImage.style.transform =
+      "translate(" + previewZoom.x + "px, " + previewZoom.y + "px) scale(" + previewZoom.scale + ")";
+    ui.zoomOut.disabled = previewZoom.scale <= MIN_PREVIEW_SCALE;
+    ui.zoomIn.disabled = previewZoom.scale >= MAX_PREVIEW_SCALE;
+    ui.zoomReset.disabled = previewZoom.scale === MIN_PREVIEW_SCALE;
+    ui.zoomReset.textContent = Math.round(previewZoom.scale * 100) + "%";
+  }
+
+  function resetPreviewZoom() {
+    previewZoom.scale = MIN_PREVIEW_SCALE;
+    previewZoom.x = 0;
+    previewZoom.y = 0;
+    previewZoom.pointers.clear();
+    previewZoom.pinch = null;
+    previewZoom.drag = null;
+    if (ui.previewImage) applyPreviewZoom();
+  }
+
+  function pointerCenter(first, second) {
+    return { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 };
+  }
+
+  function pointerDistance(first, second) {
+    return Math.hypot(first.x - second.x, first.y - second.y);
+  }
+
+  function imagePointAt(center, scale, translateX, translateY) {
+    const rect = ui.previewStage.getBoundingClientRect();
+    return {
+      x: (center.x - rect.left - rect.width / 2 - translateX) / scale,
+      y: (center.y - rect.top - rect.height / 2 - translateY) / scale
+    };
+  }
+
+  function onPreviewPointerDown(event) {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    ui.previewStage.setPointerCapture(event.pointerId);
+    previewZoom.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (previewZoom.pointers.size === 1) {
+      previewZoom.drag = {
+        pointerId: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+        translateX: previewZoom.x,
+        translateY: previewZoom.y
+      };
+    } else if (previewZoom.pointers.size === 2) {
+      const points = Array.from(previewZoom.pointers.values());
+      const center = pointerCenter(points[0], points[1]);
+      previewZoom.pinch = {
+        distance: pointerDistance(points[0], points[1]),
+        scale: previewZoom.scale,
+        center,
+        imagePoint: imagePointAt(center, previewZoom.scale, previewZoom.x, previewZoom.y)
+      };
+      previewZoom.drag = null;
+    }
+    event.preventDefault();
+  }
+
+  function onPreviewPointerMove(event) {
+    if (!previewZoom.pointers.has(event.pointerId)) return;
+    previewZoom.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (previewZoom.pointers.size >= 2 && previewZoom.pinch) {
+      const points = Array.from(previewZoom.pointers.values());
+      const center = pointerCenter(points[0], points[1]);
+      const distance = pointerDistance(points[0], points[1]);
+      previewZoom.scale = previewZoom.pinch.scale * distance / Math.max(1, previewZoom.pinch.distance);
+      const rect = ui.previewStage.getBoundingClientRect();
+      previewZoom.x = center.x - rect.left - rect.width / 2 - previewZoom.pinch.imagePoint.x * previewZoom.scale;
+      previewZoom.y = center.y - rect.top - rect.height / 2 - previewZoom.pinch.imagePoint.y * previewZoom.scale;
+      applyPreviewZoom();
+    } else if (previewZoom.pointers.size === 1 && previewZoom.drag && previewZoom.scale > MIN_PREVIEW_SCALE) {
+      previewZoom.x = previewZoom.drag.translateX + event.clientX - previewZoom.drag.x;
+      previewZoom.y = previewZoom.drag.translateY + event.clientY - previewZoom.drag.y;
+      applyPreviewZoom();
+    }
+    event.preventDefault();
+  }
+
+  function onPreviewPointerUp(event) {
+    previewZoom.pointers.delete(event.pointerId);
+    previewZoom.pinch = null;
+    if (previewZoom.pointers.size === 1) {
+      const [pointerId, point] = previewZoom.pointers.entries().next().value;
+      previewZoom.drag = {
+        pointerId,
+        x: point.x,
+        y: point.y,
+        translateX: previewZoom.x,
+        translateY: previewZoom.y
+      };
+    } else {
+      previewZoom.drag = null;
+    }
+  }
+
+  function zoomPreviewBy(factor) {
+    const center = {
+      x: ui.previewStage.getBoundingClientRect().left + ui.previewStage.clientWidth / 2,
+      y: ui.previewStage.getBoundingClientRect().top + ui.previewStage.clientHeight / 2
+    };
+    const point = imagePointAt(center, previewZoom.scale, previewZoom.x, previewZoom.y);
+    previewZoom.scale = Math.max(MIN_PREVIEW_SCALE, Math.min(MAX_PREVIEW_SCALE, previewZoom.scale * factor));
+    const rect = ui.previewStage.getBoundingClientRect();
+    previewZoom.x = center.x - rect.left - rect.width / 2 - point.x * previewZoom.scale;
+    previewZoom.y = center.y - rect.top - rect.height / 2 - point.y * previewZoom.scale;
+    applyPreviewZoom();
   }
 
   async function createFolder() {
@@ -774,9 +916,20 @@
   ui.preview.addEventListener("click", (event) => {
     if (event.target === ui.preview) ui.preview.close();
   });
+  ui.previewStage.addEventListener("pointerdown", onPreviewPointerDown);
+  ui.previewStage.addEventListener("pointermove", onPreviewPointerMove);
+  ui.previewStage.addEventListener("pointerup", onPreviewPointerUp);
+  ui.previewStage.addEventListener("pointercancel", onPreviewPointerUp);
+  ui.previewStage.addEventListener("lostpointercapture", onPreviewPointerUp);
+  ui.previewImage.addEventListener("load", applyPreviewZoom);
   ui.previewImage.addEventListener("error", () => {
     ui.previewMessage.textContent = "無法預覽此檔案，請下載後開啟。";
   });
+  ui.zoomIn.addEventListener("click", () => zoomPreviewBy(1.5));
+  ui.zoomOut.addEventListener("click", () => zoomPreviewBy(1 / 1.5));
+  ui.zoomReset.addEventListener("click", resetPreviewZoom);
+  ui.preview.addEventListener("close", resetPreviewZoom);
+  window.addEventListener("resize", applyPreviewZoom);
   window.addEventListener("online", () => {
     updateHeader();
     flushUploadQueue();
