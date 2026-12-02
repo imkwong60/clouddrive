@@ -8,7 +8,7 @@
 }
 
 * { box-sizing: border-box; }
-body { margin: 0; min-width: 320px; min-height: 100vh; touch-action: pan-x pan-y; }
+body { margin: 0; min-width: 320px; min-height: 100vh; touch-action: pan-y; }
 button, input { font: inherit; }
 button { cursor: pointer; }
 .app { min-height: 100vh; display: grid; grid-template-columns: 260px minmax(0, 1fr); }
@@ -144,8 +144,34 @@ dialog form { position: absolute; top: 16px; right: 16px; z-index: 1; }
   .toolbar { width: 100%; }
   .search { flex: 1; }
   .search input { width: 100%; min-width: 90px; }
-  table { min-width: 670px; }
-  .file-table-wrap { min-height: 240px; }
+  .file-table-wrap { min-height: 240px; overflow: visible; }
+  table { width: 100%; min-width: 0; border-collapse: separate; border-spacing: 0; }
+  thead { display: none; }
+  tbody { display: grid; gap: 10px; padding: 10px 12px; }
+  tbody tr {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    overflow: hidden;
+    border: 1px solid #e7ebf2;
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 4px 14px #22365508;
+  }
+  tbody td { height: auto; min-width: 0; border: 0; padding: 10px 12px; font-size: 11px; }
+  tbody td:first-child, tbody td:last-child { padding: 0; }
+  tbody .check-cell { position: absolute; top: 18px; left: 14px; z-index: 1; }
+  tbody .name-cell { grid-column: 1 / -1; padding: 13px 12px 12px 48px; }
+  .file-name { min-width: 0; }
+  .file-name button { max-width: 100%; font-size: 12px; }
+  tbody td[data-label] { display: grid; align-content: start; gap: 5px; }
+  tbody td[data-label]::before { content: attr(data-label); color: #8a95a8; font-size: 10px; }
+  tbody td[data-label="雲端"] { grid-column: 1; }
+  tbody td[data-label="修改時間"] { grid-column: 2; }
+  tbody td[data-label="大小"] { grid-column: 1; }
+  tbody .action-cell { grid-column: 1 / -1; border-top: 1px solid #f0f2f6; padding: 7px 10px; }
+  .row-actions { justify-content: flex-start; flex-wrap: wrap; gap: 4px; }
+  .row-actions button, .row-actions a { min-height: 34px; padding: 6px 8px; font-size: 11px; }
   .state-panel, .loading { min-height: 240px; }
   .table-footer { padding-inline: 13px; }
   dialog#previewDialog[open] {
