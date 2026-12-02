@@ -72,6 +72,8 @@ h1 { margin: 0; font-size: clamp(24px, 3vw, 32px); letter-spacing: -.04em; }
 .notice { margin: 12px 20px 0; padding: 10px 12px; border-radius: 8px; color: #5b6272; background: #f2f5fc; font-size: 11px; }
 .notice.error { color: #9e3a42; background: #fff0f1; }
 .notice.offline { color: #8b6221; background: #fff7e6; }
+.notice.upload-progress { display: grid; gap: 7px; }
+.notice.upload-progress progress { display: block; width: 100%; height: 8px; accent-color: #496bea; }
 .file-table-wrap { min-height: 270px; overflow: auto; }
 table { width: 100%; border-collapse: collapse; text-align: left; }
 thead { color: #8a95a8; background: #fafbfd; font-size: 10px; }
@@ -113,6 +115,16 @@ dialog::backdrop { background: #14213a88; }
 dialog h2 { margin: 0 48px 14px 0; overflow: hidden; font-size: 16px; text-overflow: ellipsis; white-space: nowrap; }
 dialog p { margin: 10px 0; color: #7b879b; font-size: 12px; }
 dialog form { position: absolute; top: 16px; right: 16px; z-index: 1; }
+.upload-limit-box { margin: 12px 0; border-radius: 9px; padding: 11px 12px; color: #52617a; background: #f2f5fc; font-size: 11px; line-height: 1.65; }
+.upload-limit-box p { margin: 0; color: inherit; }
+.upload-limit-box p + p { margin-top: 6px; }
+.upload-limit-box .upload-limit-error { color: #9e3a42; }
+.upload-option { display: flex; align-items: flex-start; gap: 9px; margin: 12px 0; color: #43516a; font-size: 12px; line-height: 1.5; }
+.upload-option input { flex: 0 0 auto; margin: 2px 0 0; }
+.upload-option input:disabled + span { color: #929cad; }
+.upload-conversion-help { font-size: 11px; line-height: 1.55; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+dialog#uploadOptionsDialog { overflow: auto; }
 .preview-stage { display: grid; width: 100%; height: min(62vh, 600px); min-height: 0; overflow: hidden; place-items: center; border-radius: 10px; background: #101827; touch-action: none; user-select: none; }
 .preview-stage[hidden] { display: none; }
 .preview-stage img { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; margin: 0; object-fit: contain; transform: translate(0, 0) scale(1); transform-origin: center; touch-action: none; user-select: none; -webkit-user-drag: none; will-change: transform; }
@@ -173,7 +185,7 @@ dialog form { position: absolute; top: 16px; right: 16px; z-index: 1; }
   }
   tbody td { height: auto; min-width: 0; border: 0; padding: 0 10px; font-size: 11px; }
   tbody td:first-child, tbody td:last-child { padding: 0; }
-  tbody .check-cell { position: absolute; top: 14px; left: 12px; z-index: 1; }
+  tbody .check-cell { position: absolute; top: 4px; left: 12px; z-index: 1; }
   tbody .name-cell { grid-column: 1; grid-row: 1; padding-left: 36px; }
   .file-name { min-width: 0; height: 28px; gap: 7px; }
   .file-name button { flex: 1; min-width: 0; max-width: 100%; font-size: 12px; }
