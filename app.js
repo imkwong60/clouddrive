@@ -4,6 +4,12 @@
   const DB_NAME = "cloud-manager-local";
   const DB_VERSION = 1;
   const CHUNK_SIZE = 10 * 1024 * 1024;
+  const GOOGLE_MAX_FILE_SIZE = 5_000_000_000_000;
+  const ONEDRIVE_MAX_FILE_SIZE = 250_000_000_000;
+  const MAX_IMAGE_PIXELS = 40_000_000;
+  const MAX_VIDEO_CONVERT_SIZE = 100 * 1024 * 1024;
+  const MAX_VIDEO_CONVERT_DURATION = 10 * 60;
+  const JPEG_QUALITY = 0.82;
   const MIN_PREVIEW_SCALE = 1;
   const MAX_PREVIEW_SCALE = 5;
   const ACCOUNTS_KEY = "cloud-manager.accounts";
@@ -20,7 +26,9 @@
     search: "",
     selected: new Map(),
     loading: false,
-    loadId: 0
+    loadId: 0,
+    uploading: false,
+    pendingUpload: null
   };
   const $ = (selector) => document.querySelector(selector);
   const ui = {
@@ -38,6 +46,16 @@
     upload: $("#uploadButton"),
     uploadProvider: $("#uploadProviderSelect"),
     picker: $("#filePicker"),
+    uploadOptions: $("#uploadOptionsDialog"),
+    uploadFilesSummary: $("#uploadFilesSummary"),
+    uploadLimits: $("#uploadLimits"),
+    compressImages: $("#compressImagesOption"),
+    convertVideos: $("#convertVideosOption"),
+    convertVideosRow: $("#convertVideosRow"),
+    videoConversionHelp: $("#videoConversionHelp"),
+    startUpload: $("#startUploadButton"),
+    cancelUpload: $("#cancelUploadOptions"),
+    refresh: $("#refreshButton"),
     newFolder: $("#newFolderButton"),
     move: $("#moveButton"),
     selectionCount: $("#selectionCount"),
@@ -152,6 +170,26 @@
     ui.notice.hidden = !message;
   }
 
+  function setUploadActivity(message, percent, progressText) {
+    const label = document.createElement("span");
+    label.textContent = message;
+    const progress = document.createElement("progress");
+    progress.setAttribute("aria-label", message);
+    const children = [label, progress];
+    if (Number.isFinite(percent)) {
+      progress.max = 100;
+      progress.value = Math.max(0, Math.min(100, percent));
+      const percentage = document.createElement("span");
+      percentage.textContent = progressText || Math.floor(progress.value) + "%";
+      children.push(percentage);
+    } else {
+      progress.removeAttribute("value");
+    }
+    ui.notice.replaceChildren(...children);
+    ui.notice.className = "notice upload-progress";
+    ui.notice.hidden = false;
+  }
+
   function connectedProviders() {
     return ["google", "onedrive"].filter((provider) => state.providers[provider]);
   }
@@ -168,7 +206,8 @@
       ? "已連結 " + providerLabel(state.provider)
       : "連結 " + providerLabel(state.provider === "all" ? "google" : state.provider);
     ui.connect.hidden = state.provider === "all" || Boolean(state.providers[state.provider]);
-    ui.upload.disabled = state.provider === "all" ? accounts.length === 0 : !state.providers[state.provider];
+    ui.upload.disabled = state.uploading || (state.provider === "all" ? accounts.length === 0 : !state.providers[state.provider]);
+    ui.refresh.disabled = state.uploading;
     ui.uploadProvider.hidden = state.provider !== "all" || accounts.length === 0;
     if (ui.uploadProvider.hidden) {
       state.uploadProvider = state.providers[state.provider] ? state.provider : "";
@@ -387,6 +426,14 @@
     let value = size;
     let unit = 0;
     while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit += 1; }
+    return value.toLocaleString(undefined, { maximumFractionDigits: 1 }) + " " + units[unit];
+  }
+
+  function formatUploadSize(size) {
+    const units = ["B", "KB", "MB", "GB", "TB"];
+    let value = size;
+    let unit = 0;
+    while (value >= 1000 && unit < units.length - 1) { value /= 1000; unit += 1; }
     return value.toLocaleString(undefined, { maximumFractionDigits: 1 }) + " " + units[unit];
   }
 
@@ -829,8 +876,241 @@
     } catch (error) { toast(error.message, true); }
   }
 
-  async function uploadFile(file, provider, parentId) {
+  function isImageFile(file) {
+    return file.type.startsWith("image/") || /\.(?:avif|bmp|gif|heic|heif|jpe?g|png|svg|tiff?|webp)$/i.test(file.name);
+  }
+
+  function isVideoFile(file) {
+    return file.type.startsWith("video/") || /\.(?:avi|m4v|mkv|mov|mp4|mpeg|mpg|webm|wmv)$/i.test(file.name);
+  }
+
+  function supportsMp4Conversion() {
+    try {
+      return typeof MediaRecorder !== "undefined" &&
+        typeof HTMLMediaElement !== "undefined" &&
+        typeof HTMLMediaElement.prototype.captureStream === "function" &&
+        typeof MediaRecorder.isTypeSupported === "function" &&
+        MediaRecorder.isTypeSupported("video/mp4");
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function makeFileName(file, extension) {
+    const baseName = file.name.replace(/\.[^.]+$/, "") || file.name;
+    return baseName + "." + extension;
+  }
+
+  function appendUploadLimit(text, className = "") {
+    const paragraph = document.createElement("p");
+    paragraph.textContent = text;
+    if (className) paragraph.className = className;
+    ui.uploadLimits.append(paragraph);
+  }
+
+  function openUploadOptions(files, provider, parentId) {
+    const maxFileSize = provider === "google" ? GOOGLE_MAX_FILE_SIZE : ONEDRIVE_MAX_FILE_SIZE;
+    const acceptedFiles = files.filter((file) => file.size <= maxFileSize);
+    const rejectedFiles = files.filter((file) => file.size > maxFileSize);
+    const totalSize = files.reduce((total, file) => total + file.size, 0);
+    const providerLimit = provider === "google" ? "5 TB" : "250 GB";
+
+    state.pendingUpload = { files: acceptedFiles, provider, parentId };
+    ui.uploadFilesSummary.textContent =
+      "已選取 " + files.length + " 個檔案（" + formatUploadSize(totalSize) + "）；合規檔案會依序上傳。";
+    ui.uploadLimits.replaceChildren();
+    appendUploadLimit(providerLabel(provider) + " 單一檔案上限：" + providerLimit + "。實際可用容量及組織政策仍以雲端帳戶為準。");
+    if (provider === "google") {
+      appendUploadLimit("Google Drive 每位使用者每 24 小時有 750 GB 上傳／複製配額；超出配額的單一檔案可能仍會完成，後續檔案則要等配額重設。");
+      appendUploadLimit("未完成的 Google 上傳不會建立 Drive 檔案；臨時 session 最遲一週到期。");
+    } else {
+      appendUploadLimit("OneDrive 未完成的上傳 session 會在失敗時嘗試立即取消；意外關閉頁面時由雲端在 session 到期後清理。");
+    }
+    appendUploadLimit("上傳進度期間請保持此頁開啟並維持網絡連線；離線佇列另受裝置本機儲存空間限制。");
+    if (rejectedFiles.length) {
+      appendUploadLimit(rejectedFiles.length + " 個檔案超過 " + providerLimit + " 單檔上限，不會上傳：", "upload-limit-error");
+      rejectedFiles.slice(0, 4).forEach((file) => appendUploadLimit(file.name + "（" + formatUploadSize(file.size) + "）", "upload-limit-error"));
+      if (rejectedFiles.length > 4) {
+        appendUploadLimit("另有 " + (rejectedFiles.length - 4) + " 個超限檔案。", "upload-limit-error");
+      }
+    }
+
+    const imagesSelected = files.some(isImageFile);
+    const imageOption = ui.compressImages.closest("label");
+    imageOption.hidden = !imagesSelected;
+    ui.compressImages.checked = false;
+    ui.compressImages.disabled = typeof createImageBitmap !== "function";
+    if (imagesSelected && ui.compressImages.disabled) {
+      appendUploadLimit("此瀏覽器不支援圖片轉 JPEG；原始圖片仍可直接上傳。");
+    }
+
+    const videosSelected = files.some(isVideoFile);
+    const mp4Supported = videosSelected && supportsMp4Conversion();
+    ui.convertVideosRow.hidden = !videosSelected;
+    ui.convertVideos.checked = false;
+    ui.convertVideos.disabled = !mp4Supported;
+    ui.videoConversionHelp.textContent = !videosSelected
+      ? ""
+      : mp4Supported
+        ? "僅支援檔案不超過 100 MB、長度不超過 10 分鐘的影片；超出限制或已是 MP4 的影片會保留原檔。轉碼會即時播放影片並佔用裝置資源。"
+        : "此瀏覽器不支援 MP4 錄製；原影片仍可直接上傳。";
+    ui.startUpload.disabled = acceptedFiles.length === 0;
+    ui.uploadOptions.showModal();
+  }
+
+  async function convertImageToJpeg(file) {
+    if (typeof createImageBitmap !== "function") {
+      throw new Error("此瀏覽器不支援圖片轉換。");
+    }
+    let bitmap;
+    let canvas;
+    try {
+      bitmap = await createImageBitmap(file);
+      if (!bitmap.width || !bitmap.height || bitmap.width * bitmap.height > MAX_IMAGE_PIXELS) {
+        throw new Error("圖片像素超過瀏覽器安全轉換上限（4,000 萬像素）。");
+      }
+      canvas = document.createElement("canvas");
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("無法建立圖片轉換畫布。");
+      context.fillStyle = "#fff";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.imageSmoothingQuality = "high";
+      context.drawImage(bitmap, 0, 0);
+      const blob = await new Promise((resolve, reject) => {
+        canvas.toBlob((result) => {
+          if (result) resolve(result);
+          else reject(new Error("瀏覽器無法將此圖片轉為 JPEG。"));
+        }, "image/jpeg", JPEG_QUALITY);
+      });
+      return new File([blob], makeFileName(file, "jpg"), {
+        type: "image/jpeg",
+        lastModified: file.lastModified
+      });
+    } catch (error) {
+      if (error instanceof Error && /像素超過|無法建立圖片|無法將此圖片/.test(error.message)) throw error;
+      throw new Error("無法解碼「" + file.name + "」並轉為 JPEG：" + error.message);
+    } finally {
+      if (bitmap) bitmap.close();
+      if (canvas) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+    }
+  }
+
+  async function convertVideoToMp4(file, onProgress) {
+    if (!supportsMp4Conversion()) throw new Error("此瀏覽器不支援 MP4 影片轉碼。");
+    if (file.size > MAX_VIDEO_CONVERT_SIZE) {
+      throw new Error("影片大於 100 MB，為避免佔用過多記憶體，不能在瀏覽器內轉碼。");
+    }
+    const video = document.createElement("video");
+    const objectUrl = URL.createObjectURL(file);
+    video.preload = "auto";
+    video.playsInline = true;
+    video.muted = true;
+    video.style.cssText = "position:fixed;width:1px;height:1px;left:-10px;bottom:0;opacity:0;pointer-events:none";
+    document.body.append(video);
+    let stream;
+    let recorder;
+    let progressTimer;
+    try {
+      await new Promise((resolve, reject) => {
+        video.addEventListener("loadedmetadata", resolve, { once: true });
+        video.addEventListener("error", () => reject(new Error("瀏覽器無法解碼此影片。")), { once: true });
+        video.src = objectUrl;
+      });
+      if (!Number.isFinite(video.duration) || video.duration > MAX_VIDEO_CONVERT_DURATION) {
+        throw new Error("影片長度超過 10 分鐘，會保留原檔上傳。");
+      }
+      stream = video.captureStream();
+      if (!stream.getVideoTracks().length) throw new Error("無法讀取影片影像串流。");
+      recorder = new MediaRecorder(stream, {
+        mimeType: "video/mp4",
+        videoBitsPerSecond: 2_500_000,
+        audioBitsPerSecond: 128_000
+      });
+      const chunks = [];
+      const recording = new Promise((resolve, reject) => {
+        recorder.addEventListener("dataavailable", (event) => {
+          if (event.data.size) chunks.push(event.data);
+        });
+        recorder.addEventListener("error", (event) => {
+          reject(event.error || new Error("MP4 影片轉碼失敗。"));
+        }, { once: true });
+        recorder.addEventListener("stop", () => {
+          resolve(new Blob(chunks, { type: "video/mp4" }));
+        }, { once: true });
+      });
+      recording.catch(() => {});
+      progressTimer = window.setInterval(() => {
+        const progress = video.duration ? video.currentTime / video.duration * 100 : 0;
+        onProgress(progress);
+      }, 250);
+      recorder.start(1000);
+      await video.play();
+      await Promise.race([
+        new Promise((resolve, reject) => {
+          video.addEventListener("ended", resolve, { once: true });
+          video.addEventListener("error", () => reject(new Error("影片播放中斷。")), { once: true });
+        }),
+        recording
+      ]);
+      if (recorder.state !== "inactive") recorder.stop();
+      const blob = await recording;
+      if (!blob.size) throw new Error("MP4 轉碼沒有產生有效檔案。");
+      return new File([blob], makeFileName(file, "mp4"), {
+        type: "video/mp4",
+        lastModified: file.lastModified
+      });
+    } finally {
+      if (progressTimer) window.clearInterval(progressTimer);
+      if (recorder && recorder.state !== "inactive") recorder.stop();
+      if (stream) stream.getTracks().forEach((track) => track.stop());
+      video.pause();
+      video.remove();
+      URL.revokeObjectURL(objectUrl);
+    }
+  }
+
+  function sendUploadChunk(uploadUrl, file, start, end, onProgress) {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("PUT", uploadUrl);
+      xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
+      xhr.setRequestHeader("Content-Range", "bytes " + start + "-" + (end - 1) + "/" + file.size);
+      xhr.upload.addEventListener("progress", (event) => {
+        if (event.lengthComputable) onProgress(start + event.loaded);
+      });
+      xhr.addEventListener("load", () => {
+        const isFinalChunk = end === file.size;
+        const statusAccepted = xhr.status >= 200 && xhr.status < 300;
+        if ((isFinalChunk && statusAccepted && xhr.status !== 202) ||
+            (!isFinalChunk && (statusAccepted || xhr.status === 308))) {
+          resolve();
+          return;
+        }
+        const detail = (xhr.responseText || "").slice(0, 180);
+        reject(new Error("上傳「" + file.name + "」失敗（" + xhr.status + "）" + (detail ? "：" + detail : "。")));
+      });
+      xhr.addEventListener("error", () => reject(new Error("上傳「" + file.name + "」時網絡中斷。")));
+      xhr.addEventListener("abort", () => reject(new Error("上傳「" + file.name + "」已中止。")));
+      xhr.send(file.slice(start, end));
+    });
+  }
+
+  async function cancelUploadSession(provider, uploadUrl) {
+    if (provider !== "onedrive") return;
+    const response = await fetch(uploadUrl, { method: "DELETE" });
+    if (!response.ok && response.status !== 404 && response.status !== 410) {
+      throw new Error("雲端回應 " + response.status + "。");
+    }
+  }
+
+  async function uploadFile(file, provider, parentId, fileIndex = 1, fileCount = 1) {
     if (!file.size) {
+      setUploadActivity("正在建立空檔案「" + file.name + "」（" + fileIndex + "/" + fileCount + "）…");
       await mutate("upload-empty", { name: file.name, mimeType: file.type || "application/octet-stream", parentId }, provider);
       return;
     }
@@ -840,20 +1120,27 @@
       size: file.size,
       parentId
     }, provider);
-    for (let start = 0; start < file.size; start += chunkSize) {
-      const end = Math.min(start + chunkSize, file.size);
-      const chunk = file.slice(start, end);
-      const response = await fetch(uploadUrl, {
-        method: "PUT",
-        headers: {
-          "Content-Type": file.type || "application/octet-stream",
-          "Content-Range": "bytes " + start + "-" + (end - 1) + "/" + file.size
-        },
-        body: chunk
-      });
-      if (!response.ok && response.status !== 308) {
-        const detail = await response.text().catch(() => "");
-        throw new Error("上傳「" + file.name + "」失敗（" + response.status + "）" + (detail ? "：" + detail.slice(0, 180) : "。"));
+    try {
+      for (let start = 0; start < file.size; start += chunkSize) {
+        const end = Math.min(start + chunkSize, file.size);
+        await sendUploadChunk(uploadUrl, file, start, end, (bytesSent) => {
+          const percent = bytesSent / file.size * 100;
+          const progressText = formatUploadSize(Math.min(bytesSent, file.size)) + " / " + formatUploadSize(file.size) + " · " + Math.floor(percent) + "%";
+          setUploadActivity("正在上傳「" + file.name + "」（" + fileIndex + "/" + fileCount + "）", Math.min(99.9, percent), progressText);
+        });
+      }
+      setUploadActivity("正在確認「" + file.name + "」已完成…", 99.9);
+    } catch (error) {
+      const message = error.message.replace(/[。.]$/, "");
+      if (provider === "onedrive") {
+        try {
+          await cancelUploadSession(provider, uploadUrl);
+        } catch (cleanupError) {
+          throw new Error(message + "；未能立即取消 OneDrive 暫存上傳：" + cleanupError.message.replace(/[。.]$/, "") + "；雲端會於 session 到期後清理。");
+        }
+        throw new Error(message + "；已要求 OneDrive 取消未完成的暫存上傳。");
+      } else {
+        throw new Error(message + "；若上傳未完成，Google Drive 不會建立檔案，臨時 session 最遲一週到期。");
       }
     }
   }
@@ -870,32 +1157,66 @@
     }));
   }
 
-  async function uploadFiles(files, provider) {
-    const parentId = state.folderId;
+  async function uploadFiles(files, provider, parentId, options) {
     if (!provider || provider === "all" || !state.providers[provider]) {
       toast("請先切換到已連結的雲端帳戶。", true);
       return;
     }
-    for (const file of files) {
-      if (!navigator.onLine) {
+    state.uploading = true;
+    updateHeader();
+    try {
+      for (let index = 0; index < files.length; index += 1) {
+        const originalFile = files[index];
+        const fileLimit = provider === "google" ? GOOGLE_MAX_FILE_SIZE : ONEDRIVE_MAX_FILE_SIZE;
+        if (originalFile.size > fileLimit) {
+          toast("「" + originalFile.name + "」超過 " + (provider === "google" ? "5 TB" : "250 GB") + " 單檔上限，未上傳。", true);
+          continue;
+        }
         try {
-          await queueUpload(file, provider, parentId);
-          toast("「" + file.name + "」已加入離線上傳佇列。");
-        } catch (error) { toast(error.message, true); }
-        continue;
+          let file = originalFile;
+          if (options.compressImages && isImageFile(file)) {
+            setUploadActivity("正在將圖片「" + file.name + "」轉為 JPEG…");
+            try {
+              file = await convertImageToJpeg(file);
+            } catch (error) {
+              toast("「" + file.name + "」無法轉為 JPEG，會以原圖上傳：" + error.message);
+            }
+          }
+          if (options.convertVideos && isVideoFile(file) && !/\.mp4$/i.test(file.name)) {
+            if (file.size > MAX_VIDEO_CONVERT_SIZE) {
+              toast("「" + file.name + "」超過 100 MB 轉碼上限，將以原檔上傳。");
+            } else {
+              try {
+                file = await convertVideoToMp4(file, (percent) => {
+                  setUploadActivity("正在轉換影片「" + file.name + "」為 MP4…", Math.min(99.9, percent));
+                });
+              } catch (error) {
+                toast("「" + file.name + "」無法轉為 MP4，會以原檔上傳：" + error.message);
+              }
+            }
+          }
+          if (!navigator.onLine) {
+            await queueUpload(file, provider, parentId);
+            toast("「" + file.name + "」已加入離線上傳佇列。");
+            continue;
+          }
+          await uploadFile(file, provider, parentId, index + 1, files.length);
+          setUploadActivity("「" + file.name + "」上傳完成（" + (index + 1) + "/" + files.length + "）", 100);
+          toast("「" + file.name + "」已上傳。");
+        } catch (error) {
+          toast(error.message, true);
+        }
       }
-      try {
-        setNotice("正在上傳「" + file.name + "」…");
-        await uploadFile(file, provider, parentId);
-        toast("「" + file.name + "」已上傳。");
-      } catch (error) { toast(error.message, true); }
+      setNotice("");
+      await loadFiles();
+    } finally {
+      state.uploading = false;
+      updateHeader();
     }
-    setNotice("");
-    await loadFiles();
   }
 
   async function flushUploadQueue() {
-    if (!navigator.onLine) return;
+    if (!navigator.onLine || state.uploading) return;
     let uploads;
     try {
       uploads = await dbRequest("uploads", "readonly", (store) => store.getAll());
@@ -903,21 +1224,30 @@
       setNotice("無法讀取離線上傳佇列：" + error.message, "error");
       return;
     }
-    for (const upload of uploads) {
-      if (!state.providers[upload.provider]) continue;
-      try {
-        const file = new File([upload.blob], upload.name, { type: upload.type || "application/octet-stream" });
-        setNotice("恢復上傳「" + upload.name + "」…");
-        await uploadFile(file, upload.provider, upload.parentId);
-        await dbRequest("uploads", "readwrite", (store) => store.delete(upload.id));
-        toast("「" + upload.name + "」已完成離線上傳。");
-      } catch (error) {
-        setNotice("離線佇列中的「" + upload.name + "」上傳失敗：" + error.message, "error");
-        break;
+    state.uploading = true;
+    updateHeader();
+    try {
+      let failed = false;
+      for (const upload of uploads) {
+        if (!state.providers[upload.provider]) continue;
+        try {
+          const file = new File([upload.blob], upload.name, { type: upload.type || "application/octet-stream" });
+          setNotice("恢復上傳「" + upload.name + "」…");
+          await uploadFile(file, upload.provider, upload.parentId);
+          await dbRequest("uploads", "readwrite", (store) => store.delete(upload.id));
+          toast("「" + upload.name + "」已完成離線上傳。");
+        } catch (error) {
+          setNotice("離線佇列中的「" + upload.name + "」上傳失敗：" + error.message, "error");
+          failed = true;
+          break;
+        }
       }
+      if (!failed) setNotice("");
+      if (uploads.length) loadFiles();
+    } finally {
+      state.uploading = false;
+      updateHeader();
     }
-    if (ui.notice.textContent.startsWith("恢復上傳")) setNotice("");
-    if (uploads.length) loadFiles();
   }
 
   async function refreshSession() {
@@ -989,7 +1319,19 @@
   ui.picker.addEventListener("change", () => {
     const files = Array.from(ui.picker.files || []);
     ui.picker.value = "";
-    if (files.length) uploadFiles(files, state.uploadProvider);
+    if (files.length) openUploadOptions(files, state.uploadProvider, state.folderId);
+  });
+  ui.cancelUpload.addEventListener("click", () => ui.uploadOptions.close());
+  ui.uploadOptions.addEventListener("close", () => { state.pendingUpload = null; });
+  ui.startUpload.addEventListener("click", () => {
+    const pending = state.pendingUpload;
+    if (!pending) return;
+    const options = {
+      compressImages: ui.compressImages.checked,
+      convertVideos: ui.convertVideos.checked
+    };
+    ui.uploadOptions.close();
+    uploadFiles(pending.files, pending.provider, pending.parentId, options);
   });
   ui.newFolder.addEventListener("click", createFolder);
   ui.move.addEventListener("click", moveSelected);
