@@ -616,7 +616,7 @@
   }
 
   function selectAllLoaded() {
-    for (const item of state.items) state.selected.set(item.provider + ":" + item.id, { id: item.id, provider: item.provider });
+    for (const item of state.items) state.selected.set(item.provider + ":" + item.id, { id: item.id, provider: item.provider, name: item.name });
     ui.rows.querySelectorAll("[data-select]").forEach((checkbox) => { checkbox.checked = true; });
     updateSelection();
   }
@@ -697,13 +697,36 @@
       return;
     }
     if (action === "delete" && item) {
-      if (!window.confirm("確定要從 " + providerLabel(provider) + " 刪除「" + item.name + "」？")) return;
-      try {
-        await mutate("delete", { id }, provider);
-        state.selected.delete(provider + ":" + id);
-        toast("檔案已刪除。");
-        await loadFiles();
-      } catch (error) { toast(error.message, true); }
+      const key = provider + ":" + id;
+      const entries = state.selected.has(key) && state.selected.size > 1
+        ? Array.from(state.selected.values())
+        : [{ id, provider, name: item.name }];
+      const confirmation = entries.length > 1
+        ? "確定要刪除已選取的 " + entries.length + " 個項目？"
+        : "確定要從 " + providerLabel(provider) + " 刪除「" + item.name + "」？";
+      if (!window.confirm(confirmation)) return;
+
+      const failures = [];
+      let deleted = 0;
+      for (const entry of entries) {
+        const selectedItem = state.items.find((candidate) => candidate.id === entry.id && candidate.provider === entry.provider);
+        try {
+          await mutate("delete", { id: entry.id }, entry.provider);
+          state.selected.delete(entry.provider + ":" + entry.id);
+          deleted += 1;
+        } catch (error) {
+          failures.push({ name: selectedItem ? selectedItem.name : entry.name || entry.id, error });
+        }
+      }
+      updateSelection();
+      await loadFiles();
+      if (failures.length) {
+        const failureDetails = failures.map((failure) => "「" + failure.name + "」：" + failure.error.message).join("；");
+        const prefix = deleted ? "已刪除 " + deleted + " 個項目；" : "刪除失敗；";
+        toast(prefix + failureDetails, true);
+      } else {
+        toast(deleted > 1 ? deleted + " 個項目已刪除。" : "檔案已刪除。");
+      }
     }
   }
 
@@ -1373,7 +1396,7 @@
     const [provider, ...idParts] = checkbox.dataset.select.split(":");
     const key = checkbox.dataset.select;
     const item = state.items.find((entry) => entry.provider === provider && entry.id === idParts.join(":"));
-    if (checkbox.checked && item) state.selected.set(key, { id: item.id, provider });
+    if (checkbox.checked && item) state.selected.set(key, { id: item.id, provider, name: item.name });
     else state.selected.delete(key);
     updateSelection();
   });
