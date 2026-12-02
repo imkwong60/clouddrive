@@ -382,6 +382,9 @@
     ui.rows.replaceChildren();
     for (const item of state.items) {
       const row = document.createElement("tr");
+      row.dataset.id = item.id;
+      row.dataset.provider = item.provider;
+      if (item.isFolder) row.className = "folder-row";
       const key = item.provider + ":" + item.id;
       const checkCell = document.createElement("td");
       checkCell.className = "check-cell";
@@ -407,6 +410,7 @@
       nameCell.append(nameWrap);
 
       const cloudCell = document.createElement("td");
+      cloudCell.className = "cloud-cell";
       cloudCell.dataset.label = "雲端";
       const tag = document.createElement("span");
       tag.className = "provider-tag";
@@ -414,9 +418,11 @@
       cloudCell.append(tag);
 
       const dateCell = document.createElement("td");
+      dateCell.className = "date-cell";
       dateCell.dataset.label = "修改時間";
       dateCell.textContent = formatDate(item.modifiedTime);
       const sizeCell = document.createElement("td");
+      sizeCell.className = "size-cell";
       sizeCell.dataset.label = "大小";
       sizeCell.textContent = item.isFolder ? "—" : formatSize(item.size);
 
@@ -424,18 +430,7 @@
       actionCell.className = "action-cell";
       const actions = document.createElement("div");
       actions.className = "row-actions";
-      if (item.isFolder) {
-        const open = makeButton("開啟", "open");
-        open.dataset.id = item.id;
-        open.dataset.provider = item.provider;
-        actions.append(open);
-      } else {
-        if ((item.mimeType || "").startsWith("image/")) {
-          const previewButton = makeButton("預覽", "preview");
-          previewButton.dataset.id = item.id;
-          previewButton.dataset.provider = item.provider;
-          actions.append(previewButton);
-        }
+      if (!item.isFolder) {
         const download = document.createElement("a");
         download.textContent = "下載";
         download.href = cloudUrl(item.provider, "download", item.id);
@@ -447,7 +442,30 @@
       remove.dataset.id = item.id;
       actions.append(rename, remove);
       actionCell.append(actions);
-      row.append(checkCell, nameCell, cloudCell, dateCell, sizeCell, actionCell);
+
+      const previewCell = document.createElement("td");
+      previewCell.className = "preview-cell";
+      if ((item.mimeType || "").startsWith("image/")) {
+        const previewButton = makeButton("", "preview", "preview-thumbnail");
+        previewButton.dataset.id = item.id;
+        previewButton.dataset.provider = item.provider;
+        previewButton.setAttribute("aria-label", "預覽 " + item.name);
+        const thumbnail = document.createElement("img");
+        thumbnail.src = cloudUrl(item.provider, "preview", item.id);
+        thumbnail.alt = "";
+        thumbnail.loading = "lazy";
+        thumbnail.decoding = "async";
+        previewButton.append(thumbnail);
+        previewCell.append(previewButton);
+      } else {
+        const placeholder = document.createElement("span");
+        placeholder.className = "preview-placeholder";
+        placeholder.textContent = item.isFolder ? "▰" : "▤";
+        placeholder.setAttribute("aria-hidden", "true");
+        previewCell.append(placeholder);
+      }
+
+      row.append(checkCell, nameCell, cloudCell, dateCell, sizeCell, actionCell, previewCell);
       ui.rows.append(row);
     }
     updateSelection();
@@ -903,7 +921,15 @@
   });
   ui.rows.addEventListener("click", (event) => {
     const button = event.target.closest("[data-action]");
-    if (button) handleItemAction(button.dataset.action, button);
+    if (button) {
+      handleItemAction(button.dataset.action, button);
+      return;
+    }
+    if (event.target.closest("[data-select]")) return;
+    const row = event.target.closest("tr");
+    if (!row) return;
+    const item = state.items.find((entry) => entry.id === row.dataset.id && entry.provider === row.dataset.provider);
+    if (item && item.isFolder) navigateTo(item);
   });
   ui.rows.addEventListener("change", (event) => {
     const checkbox = event.target.closest("[data-select]");
