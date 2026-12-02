@@ -6,20 +6,21 @@
   <meta name="theme-color" content="#f5f7fb">
   <meta name="description" content="集中瀏覽與管理 Google Drive 和 OneDrive。">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
-  <title>雲端總管</title>
+  <title>雲盤本本</title>
   <link rel="manifest" href="./manifest.json">
   <link rel="stylesheet" href="./style.css">
+  <script src="./zip.js" defer></script>
   <script src="./app.js" defer></script>
 </head>
 <body>
   <div class="app">
     <aside class="sidebar">
-      <a class="brand" href="./"><span class="brand-icon">☁</span><span><strong>雲端總管</strong><small>PERSONAL CLOUDS</small></span></a>
+      <a class="brand" href="./"><img class="brand-logo" src="./icon.svg" alt=""><span><strong>雲盤本本</strong><small>PERSONAL CLOUDS</small></span></a>
       <p class="side-label">雲端帳戶</p>
       <button class="provider-button all-button" data-provider="all" type="button"><span class="provider-mark all-mark">☁</span><span><strong>所有雲端</strong><small>統一檢視與搜尋</small></span></button>
       <section class="provider-list" aria-label="雲端帳戶">
-        <button class="provider-button active" data-provider="google" type="button"><span class="provider-mark google-mark">G</span><span><strong>Google Drive</strong><small id="googleAccount">未連結</small></span><i id="googleStatus"></i></button>
-        <button class="provider-button" data-provider="onedrive" type="button"><span class="provider-mark ms-mark">◩</span><span><strong>OneDrive</strong><small id="onedriveAccount">未連結</small></span><i id="onedriveStatus"></i></button>
+        <button class="provider-button active" data-provider="google" type="button"><span class="provider-mark google-mark">G</span><span class="provider-details"><strong>Google Drive</strong><small id="googleAccount">未連結</small><small class="storage-info" id="googleStorageInfo" aria-live="polite" hidden></small></span><i id="googleStatus"></i></button>
+        <button class="provider-button" data-provider="onedrive" type="button"><span class="provider-mark ms-mark">◩</span><span class="provider-details"><strong>OneDrive</strong><small id="onedriveAccount">未連結</small><small class="storage-info" id="onedriveStorageInfo" aria-live="polite" hidden></small></span><i id="onedriveStatus"></i></button>
       </section>
       <div class="sidebar-note"><strong>同一個工作區</strong><p>各雲端的檔案仍留在原服務。連結帳戶後，可在這裡集中瀏覽和管理。</p></div>
       <div class="sidebar-bottom"><span class="connection"><i id="connectionDot"></i><span id="connectionLabel">檢查連線</span></span><button class="quiet-button" id="disconnectButton" type="button" hidden>中斷目前帳戶</button></div>
@@ -45,6 +46,7 @@
             <label class="search"><span aria-hidden="true">⌕</span><input id="searchInput" type="search" placeholder="搜尋目前雲端…" autocomplete="off"></label>
             <button class="button button-outline" id="selectAllButton" type="button" disabled>全選</button>
             <button class="button button-outline" id="clearSelectionButton" type="button" disabled>全不選</button>
+            <button class="button button-outline" id="downloadSelectedButton" type="button" disabled>下載所選</button>
             <button class="button button-outline" id="newFolderButton" type="button" disabled>＋ 新資料夾</button>
             <button class="button button-outline" id="moveButton" type="button" disabled>移動所選 <span id="selectionCount">0</span></button>
             <button class="icon-button" id="backButton" type="button" aria-label="返回上一頁" title="返回上一頁" disabled>←</button>
@@ -64,6 +66,9 @@
       </section>
       <footer>OAuth token 由伺服器加密保存；檔案直接上傳至所選雲端。</footer>
     </main>
+  </div>
+  <div class="drop-overlay" id="dropOverlay" role="status" aria-live="polite" hidden>
+    <div class="drop-overlay-card"><span aria-hidden="true">＋</span><strong>放開以上傳檔案</strong><small>接著選擇雲端與上傳方式</small></div>
   </div>
   <dialog id="previewDialog" aria-labelledby="previewName">
     <form method="dialog"><button class="icon-button dialog-close" aria-label="關閉">×</button></form>
@@ -94,6 +99,20 @@
       <input id="compressImagesOption" type="checkbox">
       <span>將支援的圖片轉為 JPEG（品質 82%；透明背景會變白；動畫圖片只保留第一格；最多 4,000 萬像素）</span>
     </label>
+    <label class="upload-option" id="zipFilesRow" hidden>
+      <input id="zipFilesOption" type="checkbox">
+      <span>將多個檔案打包成單一 ZIP 後上傳</span>
+    </label>
+    <p class="upload-conversion-help" id="zipFilesHelp"></p>
+    <label class="upload-option">
+      <input id="createUploadFolderOption" type="checkbox">
+      <span>先建立新資料夾，並將上傳內容放入</span>
+    </label>
+    <div class="upload-folder-fields" id="uploadFolderFields" hidden>
+      <label for="uploadFolderName">新資料夾名稱</label>
+      <input id="uploadFolderName" type="text" maxlength="255" autocomplete="off" placeholder="輸入資料夾名稱">
+    </div>
+    <p class="upload-conversion-help" id="uploadFolderHelp" hidden></p>
     <label class="upload-option" id="convertVideosRow">
       <input id="convertVideosOption" type="checkbox">
       <span>將符合限制的影片轉為 MP4</span>
@@ -102,6 +121,28 @@
     <div class="dialog-actions">
       <button class="button button-outline" id="cancelUploadOptions" type="button">取消</button>
       <button class="button button-primary" id="startUploadButton" type="button">開始上傳</button>
+    </div>
+  </dialog>
+  <dialog id="downloadOptionsDialog" aria-labelledby="downloadOptionsTitle">
+    <h2 id="downloadOptionsTitle">下載所選檔案</h2>
+    <p id="downloadSelectionSummary"></p>
+    <div class="upload-limit-box" id="downloadOptionsHelp"></div>
+    <label class="upload-option">
+      <input id="downloadIndividualOption" type="radio" name="downloadMode" value="individual" checked>
+      <span>個別下載檔案（瀏覽器可能會詢問是否允許多個下載）</span>
+    </label>
+    <label class="upload-option">
+      <input id="downloadZipOption" type="radio" name="downloadMode" value="zip">
+      <span>打包成單一 ZIP 後下載</span>
+    </label>
+    <div class="download-progress" id="downloadProgress" hidden>
+      <span id="downloadProgressText"></span>
+      <progress id="downloadProgressBar" max="100"></progress>
+    </div>
+    <div class="dialog-actions">
+      <button class="button button-outline" id="cancelDownloadOptions" type="button">取消</button>
+      <button class="button button-primary" id="confirmDownloadButton" type="button">開始下載</button>
+      <a class="button button-primary download-zip-link" id="downloadZipLink" download hidden>下載 ZIP</a>
     </div>
   </dialog>
   <div class="toast-region" id="toastRegion" aria-live="polite"></div>
