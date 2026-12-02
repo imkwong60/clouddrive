@@ -9,7 +9,7 @@
 
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 320px; min-height: 100vh; touch-action: pan-y; }
-button, input { font: inherit; }
+button, input, select { font: inherit; }
 button { cursor: pointer; }
 .app { min-height: 100vh; display: grid; grid-template-columns: 260px minmax(0, 1fr); }
 .sidebar { background: #fff; border-right: 1px solid #e5e9f1; padding: 28px 18px 20px; display: flex; flex-direction: column; }
@@ -46,6 +46,7 @@ button { cursor: pointer; }
 .eyebrow { margin: 0 0 8px; }
 h1 { margin: 0; font-size: clamp(24px, 3vw, 32px); letter-spacing: -.04em; }
 .top-actions { gap: 9px; }
+.upload-provider-select { min-width: 135px; color: #43516a; cursor: pointer; }
 .button { min-height: 38px; border: 1px solid transparent; border-radius: 9px; padding: 0 14px; font-size: 12px; font-weight: 650; }
 .button:disabled { cursor: not-allowed; opacity: .48; }
 .button-primary { color: #fff; background: #496bea; box-shadow: 0 5px 13px #496bea2b; }
@@ -81,7 +82,6 @@ th:first-child, td:first-child { padding-left: 20px; }
 th:last-child, td:last-child { padding-right: 17px; }
 input[type="checkbox"] { accent-color: #496bea; }
 .file-name { display: flex; align-items: center; gap: 9px; min-width: 180px; }
-.file-type-icon { display: grid; width: 31px; height: 31px; flex: 0 0 31px; place-items: center; border-radius: 9px; color: #5870bd; background: #f0f3ff; font-size: 15px; }
 .file-name button { max-width: 360px; overflow: hidden; border: 0; padding: 0; color: #33415a; background: transparent; font-size: 11px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .preview-cell { display: none; }
 .provider-tag { display: inline-block; border-radius: 99px; padding: 4px 8px; color: #526484; background: #f2f5fa; font-size: 10px; }
@@ -92,7 +92,6 @@ input[type="checkbox"] { accent-color: #496bea; }
 .type-tag[data-category="壓縮檔"] { color: #8b6221; background: #fff7e6; }
 .type-tag[data-category="ZIP"], .type-tag[data-category="RAR"], .type-tag[data-category="7Z"] { color: #8b6221; background: #fff7e6; }
 .folder-row td { background: #f4f6ff; }
-.folder-row .file-type-icon { color: #4358b6; background: #e2e8ff; }
 .row-actions { display: flex; justify-content: flex-end; gap: 5px; white-space: nowrap; }
 .row-actions button, .row-actions a { border: 0; padding: 5px 6px; color: #66738b; background: transparent; font-size: 10px; text-decoration: none; }
 .row-actions button:hover, .row-actions a:hover { color: #496bea; }
@@ -177,7 +176,6 @@ dialog form { position: absolute; top: 16px; right: 16px; z-index: 1; }
   tbody .check-cell { position: absolute; top: 14px; left: 12px; z-index: 1; }
   tbody .name-cell { grid-column: 1; grid-row: 1; padding-left: 36px; }
   .file-name { min-width: 0; height: 28px; gap: 7px; }
-  .file-type-icon { width: 24px; height: 24px; flex-basis: 24px; }
   .file-name button { flex: 1; min-width: 0; max-width: 100%; font-size: 12px; }
   tbody td[data-label] { display: flex; grid-column: 1; align-items: center; gap: 5px; white-space: nowrap; }
   tbody td[data-label]::before { content: attr(data-label); flex: 0 0 auto; color: #8a95a8; font-size: 10px; }
@@ -210,10 +208,9 @@ dialog form { position: absolute; top: 16px; right: 16px; z-index: 1; }
   }
   .row-actions button:hover, .row-actions a:hover { color: #496bea; border-color: #aebbe2; }
   tbody .preview-cell { grid-column: 2; grid-row: 1 / 6; display: grid; place-items: center; padding: 0; }
-  .preview-thumbnail, .preview-placeholder { display: grid; width: 72px; height: 72px; place-items: center; overflow: hidden; border: 0; border-radius: 9px; color: #8290a8; background: #f2f5fa; }
-  .preview-thumbnail { padding: 0; cursor: pointer; }
+  .preview-thumbnail { display: grid; width: 72px; height: 72px; place-items: center; overflow: hidden; border: 0; border-radius: 9px; background: #f2f5fa; }
+  button.preview-thumbnail { padding: 0; cursor: pointer; }
   .preview-thumbnail img { display: block; width: 100%; height: 100%; object-fit: cover; }
-  .preview-placeholder { font-size: 22px; }
   .state-panel, .loading { min-height: 240px; }
   .table-footer { padding-inline: 13px; }
   dialog#previewDialog[open] {
