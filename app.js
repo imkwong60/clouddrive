@@ -384,6 +384,7 @@
       const row = document.createElement("tr");
       const key = item.provider + ":" + item.id;
       const checkCell = document.createElement("td");
+      checkCell.className = "check-cell";
       const checkbox = document.createElement("input");
       checkbox.type = "checkbox";
       checkbox.checked = state.selected.has(key);
@@ -392,6 +393,7 @@
       checkCell.append(checkbox);
 
       const nameCell = document.createElement("td");
+      nameCell.className = "name-cell";
       const nameWrap = document.createElement("div");
       nameWrap.className = "file-name";
       const icon = document.createElement("span");
@@ -405,17 +407,21 @@
       nameCell.append(nameWrap);
 
       const cloudCell = document.createElement("td");
+      cloudCell.dataset.label = "雲端";
       const tag = document.createElement("span");
       tag.className = "provider-tag";
       tag.textContent = providerLabel(item.provider);
       cloudCell.append(tag);
 
       const dateCell = document.createElement("td");
+      dateCell.dataset.label = "修改時間";
       dateCell.textContent = formatDate(item.modifiedTime);
       const sizeCell = document.createElement("td");
+      sizeCell.dataset.label = "大小";
       sizeCell.textContent = item.isFolder ? "—" : formatSize(item.size);
 
       const actionCell = document.createElement("td");
+      actionCell.className = "action-cell";
       const actions = document.createElement("div");
       actions.className = "row-actions";
       if (item.isFolder) {
