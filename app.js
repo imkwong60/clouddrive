@@ -7,6 +7,7 @@
   const MIN_PREVIEW_SCALE = 1;
   const MAX_PREVIEW_SCALE = 5;
   const ACCOUNTS_KEY = "cloud-manager.accounts";
+  const FILE_CATEGORIES = ["資料夾", "圖片", "影片", "ZIP", "RAR", "7Z", "壓縮檔", "PDF", "文件", "試算表", "簡報", "音訊", "其他"];
   const state = {
     provider: "all",
     providers: {},
@@ -38,6 +39,8 @@
     newFolder: $("#newFolderButton"),
     move: $("#moveButton"),
     selectionCount: $("#selectionCount"),
+    selectAll: $("#selectAllButton"),
+    clearSelection: $("#clearSelectionButton"),
     loadMore: $("#loadMoreButton"),
     title: $("#providerTitle"),
     disconnect: $("#disconnectButton"),
@@ -51,7 +54,9 @@
     previewZoomControls: $("#previewZoomControls"),
     zoomOut: $("#zoomOutButton"),
     zoomReset: $("#zoomResetButton"),
-    zoomIn: $("#zoomInButton")
+    zoomIn: $("#zoomInButton"),
+    shareDialog: $("#shareDialog"),
+    shareLink: $("#shareLinkInput")
   };
   const previewZoom = {
     scale: 1,
@@ -284,7 +289,7 @@
       successful.forEach((result) => { nextTokens[result.provider] = result.page.nextPageToken; });
       state.nextPageToken = nextTokens;
       state.items = options.more ? state.items.concat(incoming) : incoming;
-      state.items.sort((a, b) => Number(b.isFolder) - Number(a.isFolder) || a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+      state.items.sort(compareItems);
       try {
         await saveSnapshot(view.provider, view.folderId, view.search, state.items);
       } catch (error) {
@@ -369,6 +374,30 @@
     return value ? new Date(value).toLocaleDateString() : "—";
   }
 
+  function fileCategory(item) {
+    if (item.isFolder) return "資料夾";
+    const mimeType = (item.mimeType || "").toLowerCase();
+    const extensionMatch = item.name.match(/\.([^.]+)$/);
+    const extension = extensionMatch ? extensionMatch[1].toLowerCase() : "";
+    if (mimeType.startsWith("image/") || ["jpg", "jpeg", "png", "gif", "webp", "svg", "heic", "bmp", "tiff"].includes(extension)) return "圖片";
+    if (mimeType.startsWith("video/") || ["mp4", "mov", "m4v", "avi", "mkv", "webm", "mpeg", "mpg"].includes(extension)) return "影片";
+    if (mimeType.startsWith("audio/") || ["mp3", "m4a", "aac", "wav", "flac", "ogg", "opus"].includes(extension)) return "音訊";
+    if (extension === "zip" || mimeType.includes("zip")) return "ZIP";
+    if (extension === "rar" || mimeType.includes("rar")) return "RAR";
+    if (extension === "7z" || mimeType.includes("7z")) return "7Z";
+    if (/compressed|archive|tar|gzip/.test(mimeType) || ["tar", "gz", "bz2", "xz", "tgz"].includes(extension)) return "壓縮檔";
+    if (mimeType === "application/pdf" || extension === "pdf") return "PDF";
+    if (/spreadsheet|ms-excel|csv/.test(mimeType) || ["xls", "xlsx", "xlsm", "csv", "ods"].includes(extension)) return "試算表";
+    if (/presentation|powerpoint/.test(mimeType) || ["ppt", "pptx", "odp"].includes(extension)) return "簡報";
+    if (/^text\/|google-apps\.document|msword|wordprocessing|opendocument\.text|rtf/.test(mimeType) || ["doc", "docx", "txt", "rtf", "odt", "md"].includes(extension)) return "文件";
+    return "其他";
+  }
+
+  function compareItems(first, second) {
+    const categoryOrder = FILE_CATEGORIES.indexOf(fileCategory(first)) - FILE_CATEGORIES.indexOf(fileCategory(second));
+    return categoryOrder || first.name.localeCompare(second.name, undefined, { sensitivity: "base" });
+  }
+
   function makeButton(label, action, className = "") {
     const button = document.createElement("button");
     button.type = "button";
@@ -381,6 +410,7 @@
   function renderItems() {
     ui.rows.replaceChildren();
     for (const item of state.items) {
+      const category = fileCategory(item);
       const row = document.createElement("tr");
       row.dataset.id = item.id;
       row.dataset.provider = item.provider;
@@ -401,13 +431,23 @@
       nameWrap.className = "file-name";
       const icon = document.createElement("span");
       icon.className = "file-type-icon";
-      icon.textContent = item.isFolder ? "▰" : (item.mimeType && item.mimeType.startsWith("image/") ? "▧" : "▤");
+      icon.textContent = category === "資料夾" ? "▰" : category === "圖片" ? "▧" :
+        category === "影片" ? "▶" : ["ZIP", "RAR", "7Z", "壓縮檔"].includes(category) ? "▱" : "▤";
       const nameButton = makeButton(item.name, item.isFolder ? "open" : "preview");
       nameButton.dataset.id = item.id;
       nameButton.dataset.provider = item.provider;
       nameButton.title = item.name;
       nameWrap.append(icon, nameButton);
       nameCell.append(nameWrap);
+
+      const typeCell = document.createElement("td");
+      typeCell.className = "type-cell";
+      typeCell.dataset.label = "類型";
+      const typeTag = document.createElement("span");
+      typeTag.className = "type-tag";
+      typeTag.dataset.category = category;
+      typeTag.textContent = typeTag.dataset.category;
+      typeCell.append(typeTag);
 
       const cloudCell = document.createElement("td");
       cloudCell.className = "cloud-cell";
@@ -438,14 +478,17 @@
       }
       const rename = makeButton("重新命名", "rename");
       const remove = makeButton("刪除", "delete");
+      const share = makeButton("分享", "share");
       rename.dataset.id = item.id;
       remove.dataset.id = item.id;
-      actions.append(rename, remove);
+      share.dataset.id = item.id;
+      share.dataset.provider = item.provider;
+      actions.append(rename, remove, share);
       actionCell.append(actions);
 
       const previewCell = document.createElement("td");
       previewCell.className = "preview-cell";
-      if ((item.mimeType || "").startsWith("image/")) {
+      if (category === "圖片") {
         const previewButton = makeButton("", "preview", "preview-thumbnail");
         previewButton.dataset.id = item.id;
         previewButton.dataset.provider = item.provider;
@@ -465,7 +508,7 @@
         previewCell.append(placeholder);
       }
 
-      row.append(checkCell, nameCell, cloudCell, dateCell, sizeCell, actionCell, previewCell);
+      row.append(checkCell, nameCell, typeCell, cloudCell, dateCell, sizeCell, actionCell, previewCell);
       ui.rows.append(row);
     }
     updateSelection();
@@ -498,9 +541,24 @@
 
   function updateSelection() {
     ui.selectionCount.textContent = String(state.selected.size);
+    const allLoadedSelected = state.items.length > 0 && state.items.every((item) => state.selected.has(item.provider + ":" + item.id));
+    ui.selectAll.disabled = state.items.length === 0 || allLoadedSelected;
+    ui.clearSelection.disabled = state.selected.size === 0;
     const providers = new Set(Array.from(state.selected.values()).map((item) => item.provider));
     const movable = providers.size === 1 && state.provider !== "all" && providers.has(state.provider);
     ui.move.disabled = !movable || state.selected.size === 0 || !state.providers[state.provider];
+  }
+
+  function selectAllLoaded() {
+    for (const item of state.items) state.selected.set(item.provider + ":" + item.id, { id: item.id, provider: item.provider });
+    ui.rows.querySelectorAll("[data-select]").forEach((checkbox) => { checkbox.checked = true; });
+    updateSelection();
+  }
+
+  function clearSelection() {
+    state.selected.clear();
+    ui.rows.querySelectorAll("[data-select]").forEach((checkbox) => { checkbox.checked = false; });
+    updateSelection();
   }
 
   async function mutate(action, payload, provider = state.provider) {
@@ -552,6 +610,16 @@
     const item = state.items.find((entry) => entry.id === id && entry.provider === provider);
     if (action === "open" && item) return navigateTo(item);
     if (action === "preview" && item) return preview(item);
+    if (action === "share" && item) {
+      if (!window.confirm("建立唯讀公開分享連結？任何持有連結的人都可以檢視「" + item.name + "」。")) return;
+      try {
+        const result = await mutate("share-link", { id }, provider);
+        if (typeof result.url !== "string" || !result.url) throw new Error("雲端服務沒有回傳分享連結。");
+        ui.shareLink.value = result.url;
+        ui.shareDialog.showModal();
+      } catch (error) { toast(error.message, true); }
+      return;
+    }
     if (action === "rename" && item) {
       const name = window.prompt("輸入新的檔案名稱：", item.name);
       if (!name || name === item.name) return;
@@ -577,7 +645,7 @@
     const url = cloudUrl(item.provider, "preview", item.id);
     ui.previewName.textContent = item.name;
     ui.previewDownload.href = cloudUrl(item.provider, "download", item.id);
-    ui.previewImage.hidden = !(item.mimeType || "").startsWith("image/");
+    ui.previewImage.hidden = fileCategory(item) !== "圖片";
     ui.previewStage.hidden = ui.previewImage.hidden;
     ui.previewImage.alt = item.name;
     ui.previewImage.src = ui.previewImage.hidden ? "" : url;
@@ -904,6 +972,8 @@
   });
   ui.newFolder.addEventListener("click", createFolder);
   ui.move.addEventListener("click", moveSelected);
+  ui.selectAll.addEventListener("click", selectAllLoaded);
+  ui.clearSelection.addEventListener("click", clearSelection);
   $("#refreshButton").addEventListener("click", () => loadFiles());
   $("#loadMoreButton").addEventListener("click", () => loadFiles({ more: true }));
   ui.search.addEventListener("input", () => {
@@ -947,6 +1017,16 @@
   });
   ui.preview.addEventListener("click", (event) => {
     if (event.target === ui.preview) ui.preview.close();
+  });
+  $("#copyShareLinkButton").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(ui.shareLink.value);
+      toast("已複製唯讀分享連結。");
+    } catch (error) {
+      ui.shareLink.focus();
+      ui.shareLink.select();
+      toast("無法自動複製，請手動複製已選取的連結。");
+    }
   });
   ui.previewStage.addEventListener("pointerdown", onPreviewPointerDown);
   ui.previewStage.addEventListener("pointermove", onPreviewPointerMove);
