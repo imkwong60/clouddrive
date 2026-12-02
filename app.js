@@ -10,6 +10,7 @@
   const FILE_CATEGORIES = ["資料夾", "圖片", "影片", "ZIP", "RAR", "7Z", "壓縮檔", "PDF", "文件", "試算表", "簡報", "音訊", "其他"];
   const state = {
     provider: "all",
+    uploadProvider: "",
     providers: {},
     folderId: "root",
     folderName: "",
@@ -35,6 +36,7 @@
     search: $("#searchInput"),
     connect: $("#connectButton"),
     upload: $("#uploadButton"),
+    uploadProvider: $("#uploadProviderSelect"),
     picker: $("#filePicker"),
     newFolder: $("#newFolderButton"),
     move: $("#moveButton"),
@@ -42,6 +44,7 @@
     selectAll: $("#selectAllButton"),
     clearSelection: $("#clearSelectionButton"),
     loadMore: $("#loadMoreButton"),
+    back: $("#backButton"),
     title: $("#providerTitle"),
     disconnect: $("#disconnectButton"),
     toast: $("#toastRegion"),
@@ -118,7 +121,7 @@
   async function saveSnapshot(provider, folderId, query, items) {
     return dbRequest("snapshots", "readwrite", (store) => store.put({
       key: snapshotKey(provider, folderId, query),
-      items,
+      items: items.map(({ thumbnailUrl, ...item }) => item),
       savedAt: Date.now()
     }));
   }
@@ -159,12 +162,29 @@
 
   function updateHeader() {
     const current = state.provider === "all" ? "所有雲端" : providerLabel(state.provider);
+    const accounts = connectedProviders();
     ui.title.textContent = current;
     ui.connect.textContent = state.providers[state.provider]
       ? "已連結 " + providerLabel(state.provider)
       : "連結 " + providerLabel(state.provider === "all" ? "google" : state.provider);
     ui.connect.hidden = state.provider === "all" || Boolean(state.providers[state.provider]);
-    ui.upload.disabled = state.provider === "all" || !state.providers[state.provider];
+    ui.upload.disabled = state.provider === "all" ? accounts.length === 0 : !state.providers[state.provider];
+    ui.uploadProvider.hidden = state.provider !== "all" || accounts.length === 0;
+    if (ui.uploadProvider.hidden) {
+      state.uploadProvider = state.providers[state.provider] ? state.provider : "";
+    } else {
+      const currentOptions = Array.from(ui.uploadProvider.options).map((option) => option.value);
+      if (currentOptions.join("|") !== accounts.join("|")) {
+        ui.uploadProvider.replaceChildren(...accounts.map((provider) => {
+          const option = document.createElement("option");
+          option.value = provider;
+          option.textContent = providerLabel(provider);
+          return option;
+        }));
+      }
+      if (!accounts.includes(state.uploadProvider)) state.uploadProvider = accounts[0];
+      ui.uploadProvider.value = state.uploadProvider;
+    }
     ui.newFolder.disabled = state.provider === "all" || !state.providers[state.provider];
     ui.disconnect.hidden = state.provider === "all" || !state.providers[state.provider];
     document.querySelectorAll(".provider-button").forEach((button) => {
@@ -429,15 +449,11 @@
       nameCell.className = "name-cell";
       const nameWrap = document.createElement("div");
       nameWrap.className = "file-name";
-      const icon = document.createElement("span");
-      icon.className = "file-type-icon";
-      icon.textContent = category === "資料夾" ? "▰" : category === "圖片" ? "▧" :
-        category === "影片" ? "▶" : ["ZIP", "RAR", "7Z", "壓縮檔"].includes(category) ? "▱" : "▤";
       const nameButton = makeButton(item.name, item.isFolder ? "open" : "preview");
       nameButton.dataset.id = item.id;
       nameButton.dataset.provider = item.provider;
       nameButton.title = item.name;
-      nameWrap.append(icon, nameButton);
+      nameWrap.append(nameButton);
       nameCell.append(nameWrap);
 
       const typeCell = document.createElement("td");
@@ -488,24 +504,26 @@
 
       const previewCell = document.createElement("td");
       previewCell.className = "preview-cell";
-      if (category === "圖片") {
-        const previewButton = makeButton("", "preview", "preview-thumbnail");
-        previewButton.dataset.id = item.id;
-        previewButton.dataset.provider = item.provider;
-        previewButton.setAttribute("aria-label", "預覽 " + item.name);
+      if ((category === "圖片" || category === "影片") && item.thumbnailUrl) {
         const thumbnail = document.createElement("img");
-        thumbnail.src = cloudUrl(item.provider, "preview", item.id);
+        thumbnail.src = item.thumbnailUrl;
         thumbnail.alt = "";
         thumbnail.loading = "lazy";
         thumbnail.decoding = "async";
-        previewButton.append(thumbnail);
-        previewCell.append(previewButton);
-      } else {
-        const placeholder = document.createElement("span");
-        placeholder.className = "preview-placeholder";
-        placeholder.textContent = item.isFolder ? "▰" : "▤";
-        placeholder.setAttribute("aria-hidden", "true");
-        previewCell.append(placeholder);
+        thumbnail.addEventListener("error", () => previewCell.replaceChildren(), { once: true });
+        if (category === "圖片") {
+          const previewButton = makeButton("", "preview", "preview-thumbnail");
+          previewButton.dataset.id = item.id;
+          previewButton.dataset.provider = item.provider;
+          previewButton.setAttribute("aria-label", "預覽 " + item.name);
+          previewButton.append(thumbnail);
+          previewCell.append(previewButton);
+        } else {
+          const thumbnailFrame = document.createElement("span");
+          thumbnailFrame.className = "preview-thumbnail";
+          thumbnailFrame.append(thumbnail);
+          previewCell.append(thumbnailFrame);
+        }
       }
 
       row.append(checkCell, nameCell, typeCell, cloudCell, dateCell, sizeCell, actionCell, previewCell);
@@ -517,6 +535,7 @@
 
   function updateBreadcrumbs() {
     ui.breadcrumbs.replaceChildren();
+    ui.back.disabled = state.breadcrumbs.length === 0;
     const rootLabel = state.search ? "搜尋結果" : state.provider === "all" ? "所有雲端" : "我的檔案";
     const root = document.createElement("button");
     root.type = "button";
@@ -851,10 +870,9 @@
     }));
   }
 
-  async function uploadFiles(files) {
-    const provider = state.provider;
+  async function uploadFiles(files, provider) {
     const parentId = state.folderId;
-    if (provider === "all" || !state.providers[provider]) {
+    if (!provider || provider === "all" || !state.providers[provider]) {
       toast("請先切換到已連結的雲端帳戶。", true);
       return;
     }
@@ -964,16 +982,22 @@
       toast("帳戶已中斷連結。");
     } catch (error) { toast(error.message, true); }
   });
-  ui.upload.addEventListener("click", () => ui.picker.click());
+  ui.upload.addEventListener("click", () => {
+    state.uploadProvider = state.provider === "all" ? ui.uploadProvider.value : state.provider;
+    ui.picker.click();
+  });
   ui.picker.addEventListener("change", () => {
     const files = Array.from(ui.picker.files || []);
     ui.picker.value = "";
-    if (files.length) uploadFiles(files);
+    if (files.length) uploadFiles(files, state.uploadProvider);
   });
   ui.newFolder.addEventListener("click", createFolder);
   ui.move.addEventListener("click", moveSelected);
   ui.selectAll.addEventListener("click", selectAllLoaded);
   ui.clearSelection.addEventListener("click", clearSelection);
+  ui.back.addEventListener("click", () => {
+    if (state.breadcrumbs.length) navigateBreadcrumb(state.breadcrumbs.length - 2);
+  });
   $("#refreshButton").addEventListener("click", () => loadFiles());
   $("#loadMoreButton").addEventListener("click", () => loadFiles({ more: true }));
   ui.search.addEventListener("input", () => {
