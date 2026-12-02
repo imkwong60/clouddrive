@@ -85,6 +85,14 @@ input[type="checkbox"] { accent-color: #496bea; }
 .file-name button { max-width: 360px; overflow: hidden; border: 0; padding: 0; color: #33415a; background: transparent; font-size: 11px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .preview-cell { display: none; }
 .provider-tag { display: inline-block; border-radius: 99px; padding: 4px 8px; color: #526484; background: #f2f5fa; font-size: 10px; }
+.type-tag { display: inline-block; border-radius: 99px; padding: 4px 8px; color: #526484; background: #f2f5fa; font-size: 10px; font-weight: 650; white-space: nowrap; }
+.type-tag[data-category="資料夾"] { color: #4358b6; background: #e7ecff; }
+.type-tag[data-category="圖片"] { color: #7657c7; background: #f0ecff; }
+.type-tag[data-category="影片"] { color: #a44952; background: #fff0f1; }
+.type-tag[data-category="壓縮檔"] { color: #8b6221; background: #fff7e6; }
+.type-tag[data-category="ZIP"], .type-tag[data-category="RAR"], .type-tag[data-category="7Z"] { color: #8b6221; background: #fff7e6; }
+.folder-row td { background: #f4f6ff; }
+.folder-row .file-type-icon { color: #4358b6; background: #e2e8ff; }
 .row-actions { display: flex; justify-content: flex-end; gap: 5px; white-space: nowrap; }
 .row-actions button, .row-actions a { border: 0; padding: 5px 6px; color: #66738b; background: transparent; font-size: 10px; text-decoration: none; }
 .row-actions button:hover, .row-actions a:hover { color: #496bea; }
@@ -143,6 +151,7 @@ dialog form { position: absolute; top: 16px; right: 16px; z-index: 1; }
   .intro p { max-width: 270px; line-height: 1.5; }
   .workspace-heading { padding: 15px 13px 12px; }
   .toolbar { width: 100%; }
+  .toolbar .button { flex: 1 1 auto; }
   .search { flex: 1; }
   .search input { width: 100%; min-width: 90px; }
   .file-table-wrap { min-height: 240px; overflow: visible; }
@@ -152,9 +161,9 @@ dialog form { position: absolute; top: 16px; right: 16px; z-index: 1; }
   tbody tr {
     position: relative;
     display: grid;
-    height: 148px;
+    height: 166px;
     grid-template-columns: minmax(0, 1fr) 76px;
-    grid-template-rows: 28px 18px 18px 18px 38px;
+    grid-template-rows: 28px 18px 18px 18px 18px 38px;
     align-content: space-between;
     column-gap: 8px;
     overflow: hidden;
@@ -175,8 +184,11 @@ dialog form { position: absolute; top: 16px; right: 16px; z-index: 1; }
   tbody .cloud-cell { grid-row: 2; }
   tbody .date-cell { grid-row: 3; }
   tbody .size-cell { grid-row: 4; }
-  tbody .action-cell { grid-column: 1 / -1; grid-row: 5; border-top: 1px solid #f0f2f6; padding: 4px 8px 0; }
-  tbody .folder-row { cursor: pointer; }
+  tbody .type-cell { grid-column: 1; grid-row: 5; }
+  .folder-row .type-tag { border: 1px solid #cbd6ff; }
+  tbody .action-cell { grid-column: 1 / -1; grid-row: 6; border-top: 1px solid #f0f2f6; padding: 4px 8px 0; }
+  tbody .folder-row { cursor: pointer; border-color: #cbd6ff; border-left: 3px solid #6479dc; background: #f4f6ff; }
+  tbody .folder-row td { background: transparent; }
   .row-actions { height: 32px; justify-content: stretch; gap: 6px; }
   .row-actions button, .row-actions a {
     display: inline-flex;
@@ -197,7 +209,7 @@ dialog form { position: absolute; top: 16px; right: 16px; z-index: 1; }
     white-space: nowrap;
   }
   .row-actions button:hover, .row-actions a:hover { color: #496bea; border-color: #aebbe2; }
-  tbody .preview-cell { grid-column: 2; grid-row: 1 / 5; display: grid; place-items: center; padding: 0; }
+  tbody .preview-cell { grid-column: 2; grid-row: 1 / 6; display: grid; place-items: center; padding: 0; }
   .preview-thumbnail, .preview-placeholder { display: grid; width: 72px; height: 72px; place-items: center; overflow: hidden; border: 0; border-radius: 9px; color: #8290a8; background: #f2f5fa; }
   .preview-thumbnail { padding: 0; cursor: pointer; }
   .preview-thumbnail img { display: block; width: 100%; height: 100%; object-fit: cover; }
@@ -226,3 +238,5 @@ dialog form { position: absolute; top: 16px; right: 16px; z-index: 1; }
   dialog#previewDialog[open] .preview-actions { flex: 0 0 auto; margin-bottom: 0; }
   dialog#previewDialog[open] .preview-zoom-controls { gap: 5px; }
 }
+.share-link-row { display: flex; align-items: stretch; gap: 8px; }
+.share-link-row input { flex: 1; min-width: 0; border: 1px solid #e0e5ed; border-radius: 8px; padding: 0 10px; color: #43516a; font-size: 12px; }
