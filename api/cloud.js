@@ -95,6 +95,49 @@ function normalizeOneDrive(item) {
   };
 }
 
+function quotaValue(value) {
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  const number = Number(value);
+  return Number.isFinite(number) && number >= 0 ? number : null;
+}
+
+async function getStorage(req, res, provider) {
+  if (provider === "google") {
+    const response = await providerRequest(req, res, provider, GOOGLE_API + "/about?fields=storageQuota");
+    const data = await response.json();
+    if (!data.storageQuota || typeof data.storageQuota !== "object") {
+      const error = new Error("Google Drive did not return storage quota information.");
+      error.statusCode = 502;
+      throw error;
+    }
+    const total = quotaValue(data.storageQuota.limit);
+    const used = quotaValue(data.storageQuota.usage);
+    return sendJson(res, 200, {
+      total,
+      used,
+      remaining: total !== null && used !== null ? Math.max(total - used, 0) : null
+    });
+  }
+
+  const response = await providerRequest(req, res, provider, GRAPH_API + "/me/drive?$select=quota");
+  const data = await response.json();
+  if (!data.quota || typeof data.quota !== "object") {
+    const error = new Error("OneDrive did not return storage quota information.");
+    error.statusCode = 502;
+    throw error;
+  }
+  const total = quotaValue(data.quota.total);
+  const used = quotaValue(data.quota.used);
+  const reportedRemaining = quotaValue(data.quota.remaining);
+  return sendJson(res, 200, {
+    total,
+    used,
+    remaining: reportedRemaining !== null
+      ? reportedRemaining
+      : total !== null && used !== null ? Math.max(total - used, 0) : null
+  });
+}
+
 async function listFiles(req, res, provider) {
   const { q = "", folderId = "root", pageToken = "" } = req.query;
   if (typeof q !== "string" || typeof folderId !== "string" || typeof pageToken !== "string" || q.length > 200) {
@@ -392,6 +435,7 @@ module.exports = async function handler(req, res) {
   try {
     const provider = providerFrom(req);
     const action = req.query.action || "list";
+    if (req.method === "GET" && action === "storage") return await getStorage(req, res, provider);
     if (req.method === "GET" && action === "list") return await listFiles(req, res, provider);
     if (req.method === "GET" && (action === "download" || action === "preview")) {
       return await streamDownload(req, res, provider, required(req.query.id, "File ID"),
