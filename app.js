@@ -6,6 +6,7 @@
   const CHUNK_SIZE = 10 * 1024 * 1024;
   const GOOGLE_MAX_FILE_SIZE = 5_000_000_000_000;
   const ONEDRIVE_MAX_FILE_SIZE = 250_000_000_000;
+  const ZIP_MAX_SIZE = 1_000_000_000;
   const MAX_IMAGE_PIXELS = 40_000_000;
   const MAX_VIDEO_CONVERT_SIZE = 100 * 1024 * 1024;
   const MAX_VIDEO_CONVERT_DURATION = 10 * 60;
@@ -28,7 +29,10 @@
     loading: false,
     loadId: 0,
     uploading: false,
-    pendingUpload: null
+    downloading: false,
+    pendingUpload: null,
+    pendingDownload: null,
+    storage: { google: null, onedrive: null }
   };
   const $ = (selector) => document.querySelector(selector);
   const ui = {
@@ -45,11 +49,19 @@
     connect: $("#connectButton"),
     upload: $("#uploadButton"),
     uploadProvider: $("#uploadProviderSelect"),
+    dropOverlay: $("#dropOverlay"),
     picker: $("#filePicker"),
     uploadOptions: $("#uploadOptionsDialog"),
     uploadFilesSummary: $("#uploadFilesSummary"),
     uploadLimits: $("#uploadLimits"),
     compressImages: $("#compressImagesOption"),
+    zipFilesRow: $("#zipFilesRow"),
+    zipFiles: $("#zipFilesOption"),
+    zipFilesHelp: $("#zipFilesHelp"),
+    createUploadFolder: $("#createUploadFolderOption"),
+    uploadFolderFields: $("#uploadFolderFields"),
+    uploadFolderName: $("#uploadFolderName"),
+    uploadFolderHelp: $("#uploadFolderHelp"),
     convertVideos: $("#convertVideosOption"),
     convertVideosRow: $("#convertVideosRow"),
     videoConversionHelp: $("#videoConversionHelp"),
@@ -61,9 +73,14 @@
     selectionCount: $("#selectionCount"),
     selectAll: $("#selectAllButton"),
     clearSelection: $("#clearSelectionButton"),
+    downloadSelected: $("#downloadSelectedButton"),
     loadMore: $("#loadMoreButton"),
     back: $("#backButton"),
     title: $("#providerTitle"),
+    storageInfo: {
+      google: $("#googleStorageInfo"),
+      onedrive: $("#onedriveStorageInfo")
+    },
     disconnect: $("#disconnectButton"),
     toast: $("#toastRegion"),
     preview: $("#previewDialog"),
@@ -77,7 +94,18 @@
     zoomReset: $("#zoomResetButton"),
     zoomIn: $("#zoomInButton"),
     shareDialog: $("#shareDialog"),
-    shareLink: $("#shareLinkInput")
+    shareLink: $("#shareLinkInput"),
+    downloadDialog: $("#downloadOptionsDialog"),
+    downloadSummary: $("#downloadSelectionSummary"),
+    downloadIndividual: $("#downloadIndividualOption"),
+    downloadZip: $("#downloadZipOption"),
+    downloadHelp: $("#downloadOptionsHelp"),
+    downloadProgress: $("#downloadProgress"),
+    downloadProgressText: $("#downloadProgressText"),
+    downloadProgressBar: $("#downloadProgressBar"),
+    confirmDownload: $("#confirmDownloadButton"),
+    cancelDownload: $("#cancelDownloadOptions"),
+    downloadZipLink: $("#downloadZipLink")
   };
   const previewZoom = {
     scale: 1,
@@ -87,6 +115,7 @@
     pinch: null,
     drag: null
   };
+  let fileDragDepth = 0;
 
   function openDb() {
     return new Promise((resolve, reject) => {
@@ -198,6 +227,69 @@
     return provider === "google" ? "Google Drive" : "OneDrive";
   }
 
+  function formatCapacity(value) {
+    if (value === null || !Number.isFinite(value)) return "未知";
+    if (value === 0) return "0 B";
+    return formatSize(value);
+  }
+
+  function renderStorageInfo(provider) {
+    const node = ui.storageInfo[provider];
+    const storage = state.storage[provider];
+    if (!state.providers[provider]) {
+      node.hidden = true;
+      node.textContent = "";
+      node.title = "";
+      return;
+    }
+    node.hidden = false;
+    if (!storage) {
+      node.textContent = navigator.onLine ? "讀取容量中…" : "離線，容量未更新";
+      node.title = "";
+      return;
+    }
+    node.textContent = storage.total === null || storage.remaining === null
+      ? "容量資訊未完整提供"
+      : "剩餘 " + formatCapacity(storage.remaining) + " / " + formatCapacity(storage.total);
+    node.title = "總容量 " + formatCapacity(storage.total) +
+      " · 已用 " + formatCapacity(storage.used) +
+      " · 剩餘 " + formatCapacity(storage.remaining);
+  }
+
+  async function loadStorageInfo(provider) {
+    if (!state.providers[provider]) return;
+    const node = ui.storageInfo[provider];
+    node.hidden = false;
+    node.textContent = navigator.onLine ? "讀取容量中…" : "離線，容量未更新";
+    node.title = "";
+    if (!navigator.onLine) return;
+    try {
+      const params = new URLSearchParams({ provider, action: "storage" });
+      const data = await callApi("/api/cloud?" + params.toString());
+      const values = [data && data.total, data && data.used, data && data.remaining];
+      if (!data || values.some((value) => value !== null &&
+          (typeof value !== "number" || !Number.isFinite(value) || value < 0))) {
+        throw new Error("容量資訊格式不正確。");
+      }
+      if (!state.providers[provider]) return;
+      state.storage[provider] = {
+        total: data.total,
+        used: data.used,
+        remaining: data.remaining
+      };
+      renderStorageInfo(provider);
+    } catch (error) {
+      if (!state.providers[provider]) return;
+      state.storage[provider] = null;
+      node.textContent = "容量資訊暫不可用";
+      node.title = error.message;
+    }
+  }
+
+  async function refreshStorageInfo() {
+    await Promise.all(connectedProviders().map(loadStorageInfo));
+  }
+
   function updateHeader() {
     const current = state.provider === "all" ? "所有雲端" : providerLabel(state.provider);
     const accounts = connectedProviders();
@@ -233,6 +325,7 @@
       const account = state.providers[provider];
       $("#" + provider + "Account").textContent = account ? (account.email || account.name || "已連結") : "未連結";
       $("#" + provider + "Status").classList.toggle("connected", Boolean(account));
+      renderStorageInfo(provider);
     }
     $("#connectedCount").textContent = String(connectedProviders().length);
     const online = navigator.onLine;
@@ -605,18 +698,218 @@
     return "/api/cloud?" + new URLSearchParams({ provider, action, id }).toString();
   }
 
+  function setDownloadProgress(message, percent) {
+    ui.downloadProgress.hidden = false;
+    ui.downloadProgressText.textContent = message;
+    if (Number.isFinite(percent)) {
+      ui.downloadProgressBar.value = Math.max(0, Math.min(99.9, percent));
+    } else {
+      ui.downloadProgressBar.removeAttribute("value");
+    }
+  }
+
+  function startIndividualDownloads(entries) {
+    if (!navigator.onLine) {
+      toast("離線時無法下載雲端檔案。", true);
+      return;
+    }
+    for (const entry of entries) {
+      const link = document.createElement("a");
+      link.href = cloudUrl(entry.provider, "download", entry.id);
+      link.hidden = true;
+      document.body.append(link);
+      link.click();
+      link.remove();
+    }
+    toast(entries.length > 1
+      ? "已送出 " + entries.length + " 個下載要求；如瀏覽器詢問，請允許多個下載。"
+      : "已開始下載。");
+  }
+
+  async function fetchDownloadFile(entry, downloadedBytes, onProgress) {
+    const response = await fetch(cloudUrl(entry.provider, "download", entry.id), {
+      credentials: "same-origin",
+      cache: "no-store"
+    });
+    if (!response.ok) {
+      let message = "下載「" + entry.name + "」失敗（" + response.status + "）。";
+      if ((response.headers.get("content-type") || "").includes("application/json")) {
+        const payload = await response.json();
+        if (payload && typeof payload.error === "string") message = payload.error;
+      }
+      throw new Error(message);
+    }
+    if (!response.body) throw new Error("下載「" + entry.name + "」時雲端沒有回傳檔案內容。");
+
+    const reader = response.body.getReader();
+    const chunks = [];
+    let fileSize = 0;
+    while (true) {
+      const result = await reader.read();
+      if (result.done) break;
+      if (downloadedBytes + fileSize + result.value.byteLength > ZIP_MAX_SIZE) {
+        await reader.cancel().catch((error) => console.warn("Could not stop an oversized download:", error));
+        throw new Error("下載檔案合計超過 1 GB，不能打包 ZIP。");
+      }
+      chunks.push(result.value);
+      fileSize += result.value.byteLength;
+      onProgress(fileSize);
+    }
+
+    const disposition = response.headers.get("content-disposition") || "";
+    const encodedName = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
+    const name = encodedName ? decodeURIComponent(encodedName[1]) : entry.name;
+    const type = response.headers.get("content-type") || "application/octet-stream";
+    return new File(chunks, name, { type });
+  }
+
+  async function prepareSelectedZipDownload(entries) {
+    const expectedSize = entries.reduce((total, entry) => total + (Number(entry.size) || 0), 0);
+    if (expectedSize > ZIP_MAX_SIZE) throw new Error("所選檔案合計超過 1 GB，不能打包 ZIP。");
+    const files = [];
+    let downloadedBytes = 0;
+    for (let index = 0; index < entries.length; index += 1) {
+      const entry = entries[index];
+      setDownloadProgress("正在下載「" + entry.name + "」（" + (index + 1) + "/" + entries.length + "）…",
+        expectedSize ? downloadedBytes / expectedSize * 100 : undefined);
+      const file = await fetchDownloadFile(entry, downloadedBytes, (fileBytes) => {
+        const percent = expectedSize ? (downloadedBytes + fileBytes) / expectedSize * 100 : undefined;
+        setDownloadProgress("正在下載「" + entry.name + "」（" + (index + 1) + "/" + entries.length + "）…", percent);
+      });
+      downloadedBytes += file.size;
+      files.push(file);
+    }
+    if (downloadedBytes > ZIP_MAX_SIZE) throw new Error("下載檔案合計超過 1 GB，不能打包 ZIP。");
+
+    setDownloadProgress("正在建立 ZIP…", 0);
+    const archive = await ZipArchive.create(files, (processed, total) => {
+      setDownloadProgress("正在建立 ZIP…", total ? processed / total * 100 : 100);
+    }, ZIP_MAX_SIZE);
+    const objectUrl = URL.createObjectURL(archive);
+    state.pendingDownload.objectUrl = objectUrl;
+    ui.downloadZipLink.href = objectUrl;
+    ui.downloadZipLink.download = archiveNameForFiles(files);
+    ui.downloadZipLink.hidden = false;
+    ui.confirmDownload.hidden = true;
+    ui.downloadProgressText.textContent = "ZIP 已準備好，請按「下載 ZIP」。";
+    ui.downloadProgressBar.value = 100;
+  }
+
+  function openSelectedDownloadOptions() {
+    if (!navigator.onLine) {
+      toast("離線時無法下載雲端檔案。", true);
+      return;
+    }
+    const selected = Array.from(state.selected.values());
+    const folders = selected.filter((entry) => entry.isFolder);
+    const entries = selected.filter((entry) => !entry.isFolder);
+    if (!entries.length) return;
+    if (entries.length === 1) {
+      if (folders.length) toast("資料夾不會納入下載。");
+      startIndividualDownloads(entries);
+      return;
+    }
+
+    const estimatedSize = entries.reduce((total, entry) => total + (Number(entry.size) || 0), 0);
+    const zipDisabled = estimatedSize > ZIP_MAX_SIZE || entries.length > 0xffff;
+    state.pendingDownload = { entries, objectUrl: "", zipDisabled };
+    ui.downloadSummary.textContent = "已選取 " + entries.length + " 個檔案" +
+      (folders.length ? "；" + folders.length + " 個資料夾不會納入下載。" : "。");
+    ui.downloadHelp.textContent = zipDisabled
+      ? "ZIP 下載限制為 1 GB 及 65,535 個檔案；目前超出限制，仍可個別下載。"
+      : "ZIP 下載上限為 1 GB，會在此裝置暫存檔案；下載完成後需解壓縮才能使用內含檔案。";
+    ui.downloadIndividual.checked = true;
+    ui.downloadIndividual.disabled = false;
+    ui.downloadZip.checked = false;
+    ui.downloadZip.disabled = zipDisabled;
+    ui.downloadProgress.hidden = true;
+    ui.downloadProgressText.textContent = "";
+    ui.downloadProgressBar.removeAttribute("value");
+    ui.confirmDownload.hidden = false;
+    ui.confirmDownload.disabled = false;
+    ui.confirmDownload.textContent = "開始下載";
+    ui.cancelDownload.disabled = false;
+    ui.downloadZipLink.hidden = true;
+    ui.downloadZipLink.removeAttribute("href");
+    ui.downloadDialog.showModal();
+  }
+
+  async function confirmSelectedDownload() {
+    const pending = state.pendingDownload;
+    if (!pending || state.downloading) return;
+    if (!ui.downloadZip.checked) {
+      const entries = pending.entries;
+      ui.downloadDialog.close();
+      startIndividualDownloads(entries);
+      return;
+    }
+
+    state.downloading = true;
+    updateSelection();
+    ui.confirmDownload.disabled = true;
+    ui.confirmDownload.textContent = "正在準備 ZIP…";
+    ui.cancelDownload.disabled = true;
+    ui.downloadIndividual.disabled = true;
+    ui.downloadZip.disabled = true;
+    try {
+      await prepareSelectedZipDownload(pending.entries);
+    } catch (error) {
+      setDownloadProgress("ZIP 準備失敗：" + error.message);
+      toast(error.message, true);
+      ui.confirmDownload.hidden = false;
+      ui.confirmDownload.disabled = false;
+      ui.confirmDownload.textContent = "重試 ZIP";
+      ui.cancelDownload.disabled = false;
+      ui.downloadIndividual.disabled = false;
+      ui.downloadZip.disabled = pending.zipDisabled;
+    } finally {
+      state.downloading = false;
+      ui.cancelDownload.disabled = false;
+      updateSelection();
+    }
+  }
+
+  function resetDownloadOptions() {
+    const pending = state.pendingDownload;
+    if (pending && pending.objectUrl) {
+      window.setTimeout(() => URL.revokeObjectURL(pending.objectUrl), 60_000);
+    }
+    state.pendingDownload = null;
+    state.downloading = false;
+    ui.downloadZipLink.hidden = true;
+    ui.downloadZipLink.removeAttribute("href");
+    ui.downloadZipLink.removeAttribute("download");
+    ui.downloadProgress.hidden = true;
+    ui.downloadProgressText.textContent = "";
+    ui.downloadProgressBar.removeAttribute("value");
+    ui.confirmDownload.hidden = false;
+    ui.confirmDownload.disabled = false;
+    ui.confirmDownload.textContent = "開始下載";
+    ui.cancelDownload.disabled = false;
+    ui.downloadIndividual.disabled = false;
+    ui.downloadZip.disabled = false;
+    updateSelection();
+  }
+
   function updateSelection() {
     ui.selectionCount.textContent = String(state.selected.size);
     const allLoadedSelected = state.items.length > 0 && state.items.every((item) => state.selected.has(item.provider + ":" + item.id));
     ui.selectAll.disabled = state.items.length === 0 || allLoadedSelected;
     ui.clearSelection.disabled = state.selected.size === 0;
+    ui.downloadSelected.disabled = state.downloading || !Array.from(state.selected.values()).some((item) => !item.isFolder);
     const providers = new Set(Array.from(state.selected.values()).map((item) => item.provider));
     const movable = providers.size === 1 && state.provider !== "all" && providers.has(state.provider);
     ui.move.disabled = !movable || state.selected.size === 0 || !state.providers[state.provider];
   }
 
   function selectAllLoaded() {
-    for (const item of state.items) state.selected.set(item.provider + ":" + item.id, { id: item.id, provider: item.provider, name: item.name });
+    for (const item of state.items) state.selected.set(item.provider + ":" + item.id, {
+      id: item.id,
+      provider: item.provider,
+      name: item.name,
+      isFolder: item.isFolder,
+      size: Number(item.size) || 0
+    });
     ui.rows.querySelectorAll("[data-select]").forEach((checkbox) => { checkbox.checked = true; });
     updateSelection();
   }
@@ -720,6 +1013,7 @@
       }
       updateSelection();
       await loadFiles();
+      await refreshStorageInfo();
       if (failures.length) {
         const failureDetails = failures.map((failure) => "「" + failure.name + "」：" + failure.error.message).join("；");
         const prefix = deleted ? "已刪除 " + deleted + " 個項目；" : "刪除失敗；";
@@ -924,11 +1218,27 @@
     return baseName + "." + extension;
   }
 
+  function archiveNameForFiles(files) {
+    return makeFileName(files[0], "zip").replace(/\.zip$/i, "") + "-等" + files.length + "個檔案.zip";
+  }
+
   function appendUploadLimit(text, className = "") {
     const paragraph = document.createElement("p");
     paragraph.textContent = text;
     if (className) paragraph.className = className;
     ui.uploadLimits.append(paragraph);
+  }
+
+  function updateUploadFolderOption() {
+    const offline = !navigator.onLine;
+    ui.createUploadFolder.disabled = offline;
+    ui.uploadFolderFields.hidden = !ui.createUploadFolder.checked;
+    ui.uploadFolderHelp.hidden = !offline && !ui.createUploadFolder.checked;
+    ui.uploadFolderHelp.textContent = offline
+      ? "離線時無法建立雲端資料夾；請連線後再選擇此選項。"
+      : ui.createUploadFolder.checked
+        ? "資料夾會建立在目前位置；所有單檔或 ZIP 上傳內容都會放入其中。"
+        : "";
   }
 
   function openUploadOptions(files, provider, parentId) {
@@ -940,7 +1250,7 @@
 
     state.pendingUpload = { files: acceptedFiles, provider, parentId };
     ui.uploadFilesSummary.textContent =
-      "已選取 " + files.length + " 個檔案（" + formatUploadSize(totalSize) + "）；合規檔案會依序上傳。";
+      "已選取 " + files.length + " 個檔案（" + formatUploadSize(totalSize) + "）；合規檔案會逐檔上傳，多檔可選擇打包 ZIP。";
     ui.uploadLimits.replaceChildren();
     appendUploadLimit(providerLabel(provider) + " 單一檔案上限：" + providerLimit + "。實際可用容量及組織政策仍以雲端帳戶為準。");
     if (provider === "google") {
@@ -966,6 +1276,33 @@
     if (imagesSelected && ui.compressImages.disabled) {
       appendUploadLimit("此瀏覽器不支援圖片轉 JPEG；原始圖片仍可直接上傳。");
     }
+
+    const acceptedTotalSize = acceptedFiles.reduce((total, file) => total + file.size, 0);
+    const zipCountExceeded = acceptedFiles.length > 0xffff;
+    ui.zipFilesRow.hidden = acceptedFiles.length < 2;
+    ui.zipFilesHelp.hidden = acceptedFiles.length < 2;
+    ui.zipFiles.checked = false;
+    ui.zipFiles.disabled = acceptedFiles.length < 2 || zipCountExceeded || acceptedTotalSize > ZIP_MAX_SIZE;
+    ui.zipFilesHelp.textContent = !ui.zipFilesRow.hidden
+      ? zipCountExceeded
+        ? "ZIP 最多包含 65,535 個檔案；仍可逐檔上傳。"
+        : acceptedTotalSize > ZIP_MAX_SIZE
+          ? "來源檔案合計的打包上限為 1 GB；目前所選檔案已超出，仍可逐檔上傳。"
+          : "最多 1 GB；若同時選擇 JPEG 轉換，會先轉換圖片再打包。" +
+            (ZipArchive.supportsDeflate()
+              ? "此瀏覽器會使用 ZIP DEFLATE 壓縮。"
+              : "此瀏覽器不支援 ZIP 內部壓縮，仍會建立可正常開啟但不縮小內容的 ZIP。")
+      : "";
+    if (acceptedFiles.length > 1 && (acceptedTotalSize > ZIP_MAX_SIZE || zipCountExceeded)) {
+      appendUploadLimit(
+        zipCountExceeded ? "檔案數量超過 ZIP 上限，不能打包；仍可逐檔上傳。" : "所選檔案合計超過 1 GB，不能打包成 ZIP；仍可逐檔上傳。",
+        "upload-limit-error"
+      );
+    }
+
+    ui.createUploadFolder.checked = false;
+    ui.uploadFolderName.value = "";
+    updateUploadFolderOption();
 
     const videosSelected = files.some(isVideoFile);
     const mp4Supported = videosSelected && supportsMp4Conversion();
@@ -1180,6 +1517,69 @@
     }));
   }
 
+  async function prepareUploadFile(originalFile, options) {
+    let file = originalFile;
+    if (options.compressImages && isImageFile(file)) {
+      setUploadActivity("正在將圖片「" + file.name + "」轉為 JPEG…");
+      try {
+        file = await convertImageToJpeg(file);
+      } catch (error) {
+        toast("「" + file.name + "」無法轉為 JPEG，會保留原圖：" + error.message);
+      }
+    }
+    if (options.convertVideos && isVideoFile(file) && !/\.mp4$/i.test(file.name)) {
+      if (file.size > MAX_VIDEO_CONVERT_SIZE) {
+        toast("「" + file.name + "」超過 100 MB 轉碼上限，會保留原檔。");
+      } else {
+        try {
+          file = await convertVideoToMp4(file, (percent) => {
+            setUploadActivity("正在轉換影片「" + file.name + "」為 MP4…", Math.min(99.9, percent));
+          });
+        } catch (error) {
+          toast("「" + file.name + "」無法轉為 MP4，會保留原檔：" + error.message);
+        }
+      }
+    }
+    return file;
+  }
+
+  async function uploadFilesAsZip(files, provider, parentId, options) {
+    const fileLimit = provider === "google" ? GOOGLE_MAX_FILE_SIZE : ONEDRIVE_MAX_FILE_SIZE;
+    const totalSize = files.reduce((total, file) => total + file.size, 0);
+    if (files.length < 2) throw new Error("請選取至少兩個檔案才能打包 ZIP。");
+    if (totalSize > ZIP_MAX_SIZE) throw new Error("所選檔案合計超過 1 GB，不能打包 ZIP。");
+
+    const preparedFiles = [];
+    for (const originalFile of files) {
+      if (originalFile.size > fileLimit) {
+        throw new Error("「" + originalFile.name + "」超過雲端單檔上限，無法放入 ZIP。");
+      }
+      preparedFiles.push(await prepareUploadFile(originalFile, options));
+    }
+    if (preparedFiles.reduce((total, file) => total + file.size, 0) > ZIP_MAX_SIZE) {
+      throw new Error("轉換後檔案合計超過 1 GB，不能打包 ZIP。");
+    }
+
+    setUploadActivity("正在建立 ZIP 壓縮檔…", 0);
+    const zipBlob = await ZipArchive.create(preparedFiles, (processed, total) => {
+      const percent = total ? processed / total * 100 : 100;
+      setUploadActivity("正在建立 ZIP 壓縮檔…", percent);
+    }, ZIP_MAX_SIZE);
+    if (zipBlob.size > ZIP_MAX_SIZE) throw new Error("建立後的 ZIP 超過 1 GB，未上傳。");
+
+    const name = archiveNameForFiles(files);
+    const zipFile = new File([zipBlob], name, { type: "application/zip" });
+    if (zipFile.size > fileLimit) throw new Error("ZIP 超過雲端單檔上限，未上傳。");
+    if (!navigator.onLine) {
+      await queueUpload(zipFile, provider, parentId);
+      toast("已將 " + files.length + " 個檔案的 ZIP 加入離線上傳佇列。");
+      return;
+    }
+    await uploadFile(zipFile, provider, parentId);
+    setUploadActivity("「" + zipFile.name + "」上傳完成", 100);
+    toast(files.length + " 個檔案已打包並上傳為「" + zipFile.name + "」。");
+  }
+
   async function uploadFiles(files, provider, parentId, options) {
     if (!provider || provider === "all" || !state.providers[provider]) {
       toast("請先切換到已連結的雲端帳戶。", true);
@@ -1188,50 +1588,64 @@
     state.uploading = true;
     updateHeader();
     try {
-      for (let index = 0; index < files.length; index += 1) {
-        const originalFile = files[index];
-        const fileLimit = provider === "google" ? GOOGLE_MAX_FILE_SIZE : ONEDRIVE_MAX_FILE_SIZE;
-        if (originalFile.size > fileLimit) {
-          toast("「" + originalFile.name + "」超過 " + (provider === "google" ? "5 TB" : "250 GB") + " 單檔上限，未上傳。", true);
-          continue;
+      let uploadParentId = parentId;
+      if (options.createFolder) {
+        const folderName = String(options.folderName || "").trim();
+        if (!navigator.onLine) {
+          toast("建立新資料夾需要網絡連線；請重新連線後再上傳。", true);
+          return;
+        }
+        if (!folderName) {
+          toast("請輸入新資料夾名稱。", true);
+          return;
         }
         try {
-          let file = originalFile;
-          if (options.compressImages && isImageFile(file)) {
-            setUploadActivity("正在將圖片「" + file.name + "」轉為 JPEG…");
-            try {
-              file = await convertImageToJpeg(file);
-            } catch (error) {
-              toast("「" + file.name + "」無法轉為 JPEG，會以原圖上傳：" + error.message);
-            }
+          setUploadActivity("正在建立新資料夾「" + folderName + "」…");
+          const folder = await mutate("create-folder", { name: folderName, parentId }, provider);
+          if (!folder || typeof folder.id !== "string" || !folder.id) {
+            throw new Error("雲端服務沒有回傳新資料夾 ID。");
           }
-          if (options.convertVideos && isVideoFile(file) && !/\.mp4$/i.test(file.name)) {
-            if (file.size > MAX_VIDEO_CONVERT_SIZE) {
-              toast("「" + file.name + "」超過 100 MB 轉碼上限，將以原檔上傳。");
-            } else {
-              try {
-                file = await convertVideoToMp4(file, (percent) => {
-                  setUploadActivity("正在轉換影片「" + file.name + "」為 MP4…", Math.min(99.9, percent));
-                });
-              } catch (error) {
-                toast("「" + file.name + "」無法轉為 MP4，會以原檔上傳：" + error.message);
-              }
-            }
-          }
-          if (!navigator.onLine) {
-            await queueUpload(file, provider, parentId);
-            toast("「" + file.name + "」已加入離線上傳佇列。");
-            continue;
-          }
-          await uploadFile(file, provider, parentId, index + 1, files.length);
-          setUploadActivity("「" + file.name + "」上傳完成（" + (index + 1) + "/" + files.length + "）", 100);
-          toast("「" + file.name + "」已上傳。");
+          uploadParentId = folder.id;
+          toast("已建立新資料夾「" + folderName + "」，上傳內容會放入其中。");
+        } catch (error) {
+          setNotice("");
+          toast("無法建立新資料夾，未開始上傳：" + error.message, true);
+          return;
+        }
+      }
+
+      if (options.zipFiles) {
+        try {
+          await uploadFilesAsZip(files, provider, uploadParentId, options);
         } catch (error) {
           toast(error.message, true);
+        }
+      } else {
+        for (let index = 0; index < files.length; index += 1) {
+          const originalFile = files[index];
+          const fileLimit = provider === "google" ? GOOGLE_MAX_FILE_SIZE : ONEDRIVE_MAX_FILE_SIZE;
+          if (originalFile.size > fileLimit) {
+            toast("「" + originalFile.name + "」超過 " + (provider === "google" ? "5 TB" : "250 GB") + " 單檔上限，未上傳。", true);
+            continue;
+          }
+          try {
+            const file = await prepareUploadFile(originalFile, options);
+            if (!navigator.onLine) {
+              await queueUpload(file, provider, uploadParentId);
+              toast("「" + file.name + "」已加入離線上傳佇列。");
+              continue;
+            }
+            await uploadFile(file, provider, uploadParentId, index + 1, files.length);
+            setUploadActivity("「" + file.name + "」上傳完成（" + (index + 1) + "/" + files.length + "）", 100);
+            toast("「" + file.name + "」已上傳。");
+          } catch (error) {
+            toast(error.message, true);
+          }
         }
       }
       setNotice("");
       await loadFiles();
+      await refreshStorageInfo();
     } finally {
       state.uploading = false;
       updateHeader();
@@ -1266,7 +1680,8 @@
         }
       }
       if (!failed) setNotice("");
-      if (uploads.length) loadFiles();
+      if (uploads.length) await loadFiles();
+      if (uploads.length && !failed) await refreshStorageInfo();
     } finally {
       state.uploading = false;
       updateHeader();
@@ -1284,7 +1699,9 @@
       }
       updateHeader();
       updateBreadcrumbs();
+      const storageRequest = refreshStorageInfo();
       await loadFiles();
+      await storageRequest;
       await flushUploadQueue();
     } catch (error) {
       let cachedAccounts = null;
@@ -1294,6 +1711,7 @@
       if ((!navigator.onLine || error instanceof TypeError) && cachedAccounts) {
         state.providers = cachedAccounts;
         updateHeader();
+        await refreshStorageInfo();
         await loadFiles();
       } else {
         setNotice("無法讀取帳戶狀態：" + error.message, "error");
@@ -1321,6 +1739,10 @@
     if (state.provider === "google") window.location.assign("/api/auth/google/start");
     if (state.provider === "onedrive") window.location.assign("/api/auth/onedrive/start");
   });
+  ui.refresh.addEventListener("click", () => {
+    loadFiles();
+    refreshStorageInfo();
+  });
   ui.disconnect.addEventListener("click", async () => {
     if (!window.confirm("中斷 " + providerLabel(state.provider) + " 連結？")) return;
     try {
@@ -1344,13 +1766,72 @@
     ui.picker.value = "";
     if (files.length) openUploadOptions(files, state.uploadProvider, state.folderId);
   });
+  document.addEventListener("dragenter", (event) => {
+    if (!isFileDrag(event)) return;
+    event.preventDefault();
+    fileDragDepth += 1;
+    ui.dropOverlay.hidden = false;
+  });
+  document.addEventListener("dragover", (event) => {
+    if (!isFileDrag(event)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    ui.dropOverlay.hidden = false;
+  });
+  document.addEventListener("dragleave", (event) => {
+    if (!isFileDrag(event)) return;
+    fileDragDepth = Math.max(0, fileDragDepth - 1);
+    if (fileDragDepth === 0) ui.dropOverlay.hidden = true;
+  });
+  document.addEventListener("drop", (event) => {
+    const files = Array.from(event.dataTransfer && event.dataTransfer.files || []);
+    if (!isFileDrag(event) && !files.length) return;
+    event.preventDefault();
+    fileDragDepth = 0;
+    ui.dropOverlay.hidden = true;
+    if (!files.length) {
+      toast("請拖入檔案；目前不支援拖入資料夾。", true);
+      return;
+    }
+    if (ui.uploadOptions.open) {
+      toast("請先完成或取消目前的上傳設定，再拖入其他檔案。", true);
+      return;
+    }
+    if (state.uploading) {
+      toast("目前有上傳作業進行中，請完成後再拖入檔案。", true);
+      return;
+    }
+    const provider = state.provider === "all" ? ui.uploadProvider.value : state.provider;
+    if (!provider || provider === "all" || !state.providers[provider]) {
+      toast(state.provider === "all"
+        ? "請先連結雲端帳戶並選擇上傳目標。"
+        : "請先連結 " + providerLabel(state.provider) + "。", true);
+      return;
+    }
+    openUploadOptions(files, provider, state.folderId);
+  });
   ui.cancelUpload.addEventListener("click", () => ui.uploadOptions.close());
   ui.uploadOptions.addEventListener("close", () => { state.pendingUpload = null; });
+  ui.createUploadFolder.addEventListener("change", updateUploadFolderOption);
   ui.startUpload.addEventListener("click", () => {
     const pending = state.pendingUpload;
     if (!pending) return;
+    const createFolder = ui.createUploadFolder.checked;
+    const folderName = ui.uploadFolderName.value.trim();
+    if (createFolder && !folderName) {
+      ui.uploadFolderName.focus();
+      toast("請輸入新資料夾名稱。", true);
+      return;
+    }
+    if (createFolder && !navigator.onLine) {
+      toast("建立新資料夾需要網絡連線；請重新連線後再上傳。", true);
+      return;
+    }
     const options = {
       compressImages: ui.compressImages.checked,
+      zipFiles: ui.zipFiles.checked,
+      createFolder,
+      folderName,
       convertVideos: ui.convertVideos.checked
     };
     ui.uploadOptions.close();
@@ -1360,6 +1841,24 @@
   ui.move.addEventListener("click", moveSelected);
   ui.selectAll.addEventListener("click", selectAllLoaded);
   ui.clearSelection.addEventListener("click", clearSelection);
+  ui.downloadSelected.addEventListener("click", openSelectedDownloadOptions);
+  ui.downloadDialog.addEventListener("close", resetDownloadOptions);
+  ui.downloadDialog.addEventListener("cancel", (event) => {
+    if (state.downloading) event.preventDefault();
+  });
+  ui.cancelDownload.addEventListener("click", () => ui.downloadDialog.close());
+  ui.confirmDownload.addEventListener("click", confirmSelectedDownload);
+  ui.downloadIndividual.addEventListener("change", () => {
+    if (ui.downloadIndividual.checked && !ui.confirmDownload.hidden) ui.confirmDownload.textContent = "開始下載";
+  });
+  ui.downloadZip.addEventListener("change", () => {
+    if (ui.downloadZip.checked && !ui.confirmDownload.hidden) ui.confirmDownload.textContent = "準備 ZIP";
+  });
+  ui.downloadZipLink.addEventListener("click", () => {
+    window.setTimeout(() => {
+      if (ui.downloadDialog.open) ui.downloadDialog.close();
+    }, 0);
+  });
   ui.back.addEventListener("click", () => {
     if (state.breadcrumbs.length) navigateBreadcrumb(state.breadcrumbs.length - 2);
   });
@@ -1396,7 +1895,15 @@
     const [provider, ...idParts] = checkbox.dataset.select.split(":");
     const key = checkbox.dataset.select;
     const item = state.items.find((entry) => entry.provider === provider && entry.id === idParts.join(":"));
-    if (checkbox.checked && item) state.selected.set(key, { id: item.id, provider, name: item.name });
+    if (checkbox.checked && item) {
+      state.selected.set(key, {
+        id: item.id,
+        provider,
+        name: item.name,
+        isFolder: item.isFolder,
+        size: Number(item.size) || 0
+      });
+    }
     else state.selected.delete(key);
     updateSelection();
   });
@@ -1441,10 +1948,15 @@
   window.addEventListener("resize", applyPreviewZoom);
   window.addEventListener("online", () => {
     updateHeader();
+    updateUploadFolderOption();
+    refreshStorageInfo();
     flushUploadQueue();
     loadFiles();
   });
-  window.addEventListener("offline", updateHeader);
+  window.addEventListener("offline", () => {
+    updateHeader();
+    updateUploadFolderOption();
+  });
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("./sw.js").catch((error) => console.error("Service worker registration failed:", error));
   }
@@ -1456,4 +1968,8 @@
   updateHeader();
   updateBreadcrumbs();
   refreshSession();
+
+  function isFileDrag(event) {
+    return Boolean(event.dataTransfer && Array.from(event.dataTransfer.types || []).includes("Files"));
+  }
 })();
