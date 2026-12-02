@@ -29,6 +29,7 @@
         <div><p class="eyebrow">PERSONAL CLOUD WORKSPACE</p><h1 id="providerTitle">Google Drive</h1></div>
         <div class="top-actions">
           <button class="button button-outline" id="connectButton" type="button">連結 Google Drive</button>
+          <select class="button button-outline upload-provider-select" id="uploadProviderSelect" aria-label="上傳至雲端" hidden></select>
           <button class="button button-primary" id="uploadButton" type="button" disabled>＋ 上傳檔案</button>
           <input id="filePicker" type="file" multiple hidden>
         </div>
@@ -46,6 +47,7 @@
             <button class="button button-outline" id="clearSelectionButton" type="button" disabled>全不選</button>
             <button class="button button-outline" id="newFolderButton" type="button" disabled>＋ 新資料夾</button>
             <button class="button button-outline" id="moveButton" type="button" disabled>移動所選 <span id="selectionCount">0</span></button>
+            <button class="icon-button" id="backButton" type="button" aria-label="返回上一頁" title="返回上一頁" disabled>←</button>
             <button class="icon-button" id="refreshButton" type="button" aria-label="重新整理" title="重新整理">↻</button>
           </div>
         </div>
