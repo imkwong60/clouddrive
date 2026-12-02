@@ -1,6 +1,6 @@
 "use strict";
 
-const CACHE_NAME = "cloud-manager-shell-v5";
+const CACHE_NAME = "cloud-manager-shell-v6";
 const APP_SHELL = ["./", "./index.html", "./style.css", "./app.js", "./manifest.json", "./icon.svg"];
 
 self.addEventListener("install", (event) => {
