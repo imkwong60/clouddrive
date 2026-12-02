@@ -331,6 +331,59 @@ async function uploadEmptyFile(req, res, provider, body) {
   return sendJson(res, 201, normalizeOneDrive(await response.json()));
 }
 
+async function createShareLink(req, res, provider, body) {
+  const id = required(body.id, "File ID");
+  if (provider === "google") {
+    const fileUrl = GOOGLE_API + "/files/" + encodeURIComponent(id) +
+      "?" + new URLSearchParams({ fields: "webViewLink", supportsAllDrives: "true" });
+    const file = await providerRequest(req, res, provider, fileUrl).then((response) => response.json());
+    if (!file.webViewLink) {
+      const error = new Error("Google Drive did not return a shareable file link.");
+      error.statusCode = 502;
+      throw error;
+    }
+
+    const permissionsUrl = GOOGLE_API + "/files/" + encodeURIComponent(id) + "/permissions?" +
+      new URLSearchParams({ fields: "permissions(id,type,role)", supportsAllDrives: "true" });
+    const permissions = await providerRequest(req, res, provider, permissionsUrl)
+      .then((response) => response.json());
+    if (!Array.isArray(permissions.permissions)) {
+      const error = new Error("Google Drive did not return the file sharing permissions.");
+      error.statusCode = 502;
+      throw error;
+    }
+    const publicPermission = permissions.permissions.find((permission) => permission.type === "anyone");
+    if (publicPermission && publicPermission.role !== "reader") {
+      const error = new Error("此檔案已有權限較高的公開分享設定；請先在 Google Drive 檢查權限。");
+      error.statusCode = 409;
+      throw error;
+    }
+    if (!publicPermission) {
+      const permissionUrl = GOOGLE_API + "/files/" + encodeURIComponent(id) + "/permissions?" +
+        new URLSearchParams({ fields: "id,type,role", supportsAllDrives: "true" });
+      await providerRequest(req, res, provider, permissionUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "anyone", role: "reader", allowFileDiscovery: false })
+      });
+    }
+    return sendJson(res, 200, { url: file.webViewLink, access: "view" });
+  }
+
+  const url = GRAPH_API + "/me/drive/items/" + encodeURIComponent(id) + "/createLink";
+  const result = await providerRequest(req, res, provider, url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ type: "view", scope: "anonymous" })
+  }).then((response) => response.json());
+  if (!result.link || !result.link.webUrl || result.link.type !== "view" || result.link.scope !== "anonymous") {
+    const error = new Error("OneDrive did not return an anonymous view-only link.");
+    error.statusCode = 502;
+    throw error;
+  }
+  return sendJson(res, 200, { url: result.link.webUrl, access: "view" });
+}
+
 module.exports = async function handler(req, res) {
   try {
     const provider = providerFrom(req);
@@ -351,6 +404,7 @@ module.exports = async function handler(req, res) {
     if (action === "rename") return await renameItem(req, res, provider, body);
     if (action === "move") return await moveItem(req, res, provider, body);
     if (action === "delete") return await deleteItem(req, res, provider, body);
+    if (action === "share-link") return await createShareLink(req, res, provider, body);
     if (action === "upload-session") return await createUploadSession(req, res, provider, body);
     if (action === "upload-empty") return await uploadEmptyFile(req, res, provider, body);
     const error = new Error("Unknown cloud operation.");
