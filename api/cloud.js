@@ -74,7 +74,8 @@ function normalizeGoogle(item) {
     size: Number(item.size || 0),
     modifiedTime: item.modifiedTime || null,
     parents: item.parents || [],
-    webUrl: item.webViewLink || null
+    webUrl: item.webViewLink || null,
+    thumbnailUrl: item.thumbnailLink || null
   };
 }
 
@@ -87,7 +88,10 @@ function normalizeOneDrive(item) {
     size: Number(item.size || 0),
     modifiedTime: item.lastModifiedDateTime || null,
     parents: item.parentReference && item.parentReference.id ? [item.parentReference.id] : [],
-    webUrl: item.webUrl || null
+    webUrl: item.webUrl || null,
+    thumbnailUrl: item.thumbnails && item.thumbnails[0] && item.thumbnails[0].medium
+      ? item.thumbnails[0].medium.url || null
+      : null
   };
 }
 
@@ -102,7 +106,7 @@ async function listFiles(req, res, provider) {
     const params = new URLSearchParams({
       pageSize: "100",
       orderBy: "folder,name",
-      fields: "nextPageToken,files(id,name,mimeType,size,modifiedTime,webViewLink,parents)",
+      fields: "nextPageToken,files(id,name,mimeType,size,modifiedTime,webViewLink,parents,thumbnailLink)",
       supportsAllDrives: "true",
       includeItemsFromAllDrives: "true"
     });
@@ -131,7 +135,7 @@ async function listFiles(req, res, provider) {
   }
   if (!pageToken) {
     const separator = url.includes("?") ? "&" : "?";
-    url += separator + "$top=100&$select=id,name,folder,file,size,lastModifiedDateTime,parentReference,webUrl";
+    url += separator + "$top=100&$select=id,name,folder,file,size,lastModifiedDateTime,parentReference,webUrl&$expand=thumbnails($select=medium)";
   }
   const response = await providerRequest(req, res, provider, url);
   const data = await response.json();
