@@ -85,6 +85,25 @@
     <p>任何持有此連結的人都可以檢視檔案。請只分享給信任的人。</p>
     <div class="share-link-row"><input id="shareLinkInput" type="text" readonly aria-label="分享連結"><button class="button button-primary" id="copyShareLinkButton" type="button">複製連結</button></div>
   </dialog>
+  <dialog id="uploadOptionsDialog" aria-labelledby="uploadOptionsTitle">
+    <form method="dialog"><button class="icon-button dialog-close" aria-label="關閉">×</button></form>
+    <h2 id="uploadOptionsTitle">上傳檔案</h2>
+    <p id="uploadFilesSummary"></p>
+    <div class="upload-limit-box" id="uploadLimits"></div>
+    <label class="upload-option">
+      <input id="compressImagesOption" type="checkbox">
+      <span>將支援的圖片轉為 JPEG（品質 82%；透明背景會變白；動畫圖片只保留第一格；最多 4,000 萬像素）</span>
+    </label>
+    <label class="upload-option" id="convertVideosRow">
+      <input id="convertVideosOption" type="checkbox">
+      <span>將符合限制的影片轉為 MP4</span>
+    </label>
+    <p class="upload-conversion-help" id="videoConversionHelp"></p>
+    <div class="dialog-actions">
+      <button class="button button-outline" id="cancelUploadOptions" type="button">取消</button>
+      <button class="button button-primary" id="startUploadButton" type="button">開始上傳</button>
+    </div>
+  </dialog>
   <div class="toast-region" id="toastRegion" aria-live="polite"></div>
 </body>
 </html>
