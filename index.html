@@ -83,6 +83,17 @@
     <p>任何持有此連結的人都可以檢視檔案。請只分享給信任的人。</p>
     <div class="share-link-row"><input id="shareLinkInput" type="text" readonly aria-label="分享連結"><button class="button button-primary" id="copyShareLinkButton" type="button">複製連結</button></div>
   </dialog>
+  <dialog id="accountActionsDialog" aria-labelledby="accountActionsTitle">
+    <form method="dialog"><button class="icon-button dialog-close" aria-label="關閉">×</button></form>
+    <h2 id="accountActionsTitle">管理雲端帳戶</h2>
+    <p id="accountActionsName"></p>
+    <p>解除連結只會從本應用程式移除此帳戶，不會刪除雲端檔案。若要撤銷 Google 或 Microsoft 帳戶層級的應用授權，需另外到該帳戶設定操作。</p>
+    <div class="dialog-actions">
+      <button class="button button-outline" id="reauthorizeAccountButton" type="button">重新授權</button>
+      <button class="button button-danger" id="unlinkAccountButton" type="button">解除連結</button>
+      <button class="button button-outline" id="cancelAccountActions" type="button">取消</button>
+    </div>
+  </dialog>
   <dialog id="uploadOptionsDialog" aria-labelledby="uploadOptionsTitle">
     <form method="dialog"><button class="icon-button dialog-close" aria-label="關閉">×</button></form>
     <h2 id="uploadOptionsTitle">上傳檔案</h2>
