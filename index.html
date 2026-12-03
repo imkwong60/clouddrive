@@ -34,20 +34,18 @@
       </header>
       <section class="workspace">
         <div class="workspace-heading">
-          <div class="workspace-title">
-            <div class="breadcrumbs" id="breadcrumbs"><button type="button" data-folder="root">我的檔案</button></div>
-            <label class="search"><span aria-hidden="true">⌕</span><input id="searchInput" type="search" placeholder="搜尋目前雲端…" autocomplete="off"></label>
-            <p id="fileSummary">連結帳戶即可開始</p>
-          </div>
+          <div class="breadcrumbs" id="breadcrumbs"></div>
           <div class="toolbar">
+            <label class="search"><span aria-hidden="true">⌕</span><input id="searchInput" type="search" placeholder="搜尋目前雲端…" autocomplete="off"></label>
+            <button class="button button-outline" id="moveButton" type="button" disabled>移動所選 <span id="selectionCount">0</span></button>
             <button class="button button-outline" id="selectAllButton" type="button" disabled>全選</button>
             <button class="button button-outline" id="clearSelectionButton" type="button" disabled>全不選</button>
             <button class="button button-outline" id="downloadSelectedButton" type="button" disabled>下載所選</button>
             <button class="button button-outline" id="newFolderButton" type="button" disabled>＋ 新資料夾</button>
-            <button class="button button-outline" id="moveButton" type="button" disabled>移動所選 <span id="selectionCount">0</span></button>
             <button class="icon-button" id="backButton" type="button" aria-label="返回上一頁" title="返回上一頁" disabled>←</button>
             <button class="icon-button" id="refreshButton" type="button" aria-label="重新整理" title="重新整理">↻</button>
           </div>
+          <p id="fileSummary" hidden></p>
         </div>
         <div class="notice" id="notice" role="status" hidden></div>
         <div class="file-table-wrap">
