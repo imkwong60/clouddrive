@@ -47,7 +47,6 @@
     resultCount: $("#resultCount"),
     breadcrumbs: $("#breadcrumbs"),
     search: $("#searchInput"),
-    connect: $("#connectButton"),
     upload: $("#uploadButton"),
     uploadProvider: $("#uploadProviderSelect"),
     dropOverlay: $("#dropOverlay"),
@@ -82,7 +81,6 @@
       google: $("#googleStorageInfo"),
       onedrive: $("#onedriveStorageInfo")
     },
-    disconnect: $("#disconnectButton"),
     toast: $("#toastRegion"),
     preview: $("#previewDialog"),
     previewName: $("#previewName"),
@@ -295,10 +293,6 @@
     const current = state.provider === "all" ? "所有雲端" : providerLabel(state.provider);
     const accounts = connectedProviders();
     ui.title.textContent = current;
-    ui.connect.textContent = state.providers[state.provider]
-      ? "已連結 " + providerLabel(state.provider)
-      : "連結 " + providerLabel(state.provider === "all" ? "google" : state.provider);
-    ui.connect.hidden = state.provider === "all" || Boolean(state.providers[state.provider]);
     ui.upload.disabled = state.uploading || (state.provider === "all" ? accounts.length === 0 : !state.providers[state.provider]);
     ui.refresh.disabled = state.uploading;
     ui.uploadProvider.hidden = state.provider !== "all" || accounts.length === 0;
@@ -318,19 +312,14 @@
       ui.uploadProvider.value = state.uploadProvider;
     }
     ui.newFolder.disabled = state.provider === "all" || !state.providers[state.provider];
-    ui.disconnect.hidden = state.provider === "all" || !state.providers[state.provider];
     document.querySelectorAll(".provider-button").forEach((button) => {
       button.classList.toggle("active", button.dataset.provider === state.provider);
     });
     for (const provider of ["google", "onedrive"]) {
       const account = state.providers[provider];
       $("#" + provider + "Account").textContent = account ? (account.email || account.name || "已連結") : "未連結";
-      $("#" + provider + "Status").classList.toggle("connected", Boolean(account));
       renderStorageInfo(provider);
     }
-    const online = navigator.onLine;
-    $("#connectionLabel").textContent = online ? "線上" : "離線";
-    $("#connectionDot").classList.toggle("online", online);
   }
 
   function showPanel(title, description) {
@@ -382,7 +371,7 @@
       ui.summary.textContent = "連結帳戶即可開始";
       ui.summary.hidden = true;
       ui.resultCount.textContent = "—";
-      showPanel("尚未連結 " + providerLabel(state.provider), "使用右上方按鈕連結帳戶，並授權檔案存取。");
+      showPanel("尚未連結 " + providerLabel(state.provider), "點選上方的 " + providerLabel(state.provider) + " 卡片開始連結，並授權檔案存取。");
       return;
     }
     if (state.provider === "all" && connectedProviders().length === 0) {
@@ -392,7 +381,7 @@
       ui.summary.textContent = "連結帳戶即可開始";
       ui.summary.hidden = true;
       ui.resultCount.textContent = "—";
-      showPanel("先連結一個雲端帳戶", "登入後即可在同一個介面瀏覽你的檔案。");
+      showPanel("先連結一個雲端帳戶", "點選上方未連結的雲端卡片開始連結，登入後即可在同一個介面瀏覽檔案。");
       return;
     }
 
@@ -1975,7 +1964,14 @@
 
   document.querySelectorAll(".provider-button").forEach((button) => {
     button.addEventListener("click", () => {
-      state.provider = button.dataset.provider;
+      const provider = button.dataset.provider;
+      if (provider === "google" || provider === "onedrive") {
+        if (!state.providers[provider]) {
+          window.location.assign("/api/auth/" + provider + "/start");
+          return;
+        }
+      }
+      state.provider = provider;
       state.folderId = "root";
       state.folderName = "";
       state.breadcrumbs = [];
@@ -1988,27 +1984,9 @@
       loadFiles();
     });
   });
-  ui.connect.addEventListener("click", () => {
-    if (state.provider === "google") window.location.assign("/api/auth/google/start");
-    if (state.provider === "onedrive") window.location.assign("/api/auth/onedrive/start");
-  });
   ui.refresh.addEventListener("click", () => {
     loadFiles();
     refreshStorageInfo();
-  });
-  ui.disconnect.addEventListener("click", async () => {
-    if (!window.confirm("中斷 " + providerLabel(state.provider) + " 連結？")) return;
-    try {
-      await callApi("/api/auth/logout?provider=" + encodeURIComponent(state.provider), { method: "POST" });
-      delete state.providers[state.provider];
-      try { localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(state.providers)); } catch (storageError) {
-        console.warn("Could not update cached cloud account labels:", storageError);
-      }
-      state.selected.clear();
-      updateHeader();
-      await loadFiles();
-      toast("帳戶已中斷連結。");
-    } catch (error) { toast(error.message, true); }
   });
   ui.upload.addEventListener("click", () => {
     state.uploadProvider = state.provider === "all" ? ui.uploadProvider.value : state.provider;
