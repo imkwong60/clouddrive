@@ -19,8 +19,8 @@ button { cursor: pointer; }
 .brand-logo { flex: 0 0 40px; width: 40px; height: 40px; border-radius: 13px; }
 .brand strong, .provider-button strong, .provider-button small { display: block; }
 .brand strong { font-size: 17px; white-space: nowrap; }
-.provider-list { display: grid; flex: 0 0 auto; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: min(440px, 100%); min-width: 0; margin-left: auto; }
-.all-button { grid-column: 1 / -1; }
+.provider-list { display: grid; flex: 1 1 440px; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; width: min(760px, 100%); max-width: 760px; min-width: 0; margin-left: auto; }
+.all-button { grid-column: auto; }
 .all-mark { color: #496bea; background: #eaf0ff; }
 .provider-button { display: flex; gap: 9px; align-items: center; min-width: 0; border: 1px solid #e5e9f1; border-radius: 11px; padding: 8px 10px; color: inherit; background: #fff; text-align: left; }
 .provider-button:hover, .provider-button.active { background: #f3f6ff; border-color: #e7ecfc; }
@@ -33,7 +33,7 @@ button { cursor: pointer; }
 .google-mark { color: #3974de; background: #e8f0fe; }
 .ms-mark { color: #7657c7; background: #f0ecff; }
 .quiet-button { border: 0; padding: 7px 0; color: #66738b; background: transparent; font-size: 11px; }
-.top-actions { display: flex; flex: 0 0 auto; width: 100%; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 9px; }
+.top-actions { display: flex; flex: 0 0 auto; width: auto; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 9px; }
 .upload-provider-select { min-width: 135px; color: #43516a; cursor: pointer; }
 .button { min-height: 38px; border: 1px solid transparent; border-radius: 9px; padding: 0 14px; font-size: 12px; font-weight: 650; }
 .button:disabled { cursor: not-allowed; opacity: .48; }
@@ -143,21 +143,25 @@ dialog#downloadOptionsDialog { overflow: auto; }
 
 @media (max-width: 900px) {
   .main { padding: 24px 20px; }
+  .topbar-first-row { flex-wrap: wrap; }
+  .provider-list { flex: 1 1 440px; }
+  .top-actions { margin-left: auto; }
   .row-actions button, .row-actions a { padding-inline: 3px; }
 }
 @media (max-width: 680px) {
   .search input, .upload-folder-fields input, .share-link-row input { font-size: 16px; }
   .main { padding: 18px 13px 20px; }
   .topbar { gap: 12px; margin-bottom: 16px; }
-  .topbar-first-row { min-height: 40px; }
+  .topbar-first-row { min-height: 40px; flex-direction: column; align-items: stretch; gap: 12px; }
   .brand-logo { flex-basis: 34px; width: 34px; height: 34px; }
   .provider-list { flex: 0 0 auto; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100%; max-width: none; margin: 0; }
+  .all-button { grid-column: 1 / -1; }
   .provider-button { gap: 6px; padding: 8px; }
   .provider-button strong { font-size: 10px; }
   .provider-button small { max-width: 100%; font-size: 9px; }
   .provider-button .storage-info { font-size: 9px; }
   .provider-mark { flex-basis: 25px; width: 25px; height: 25px; font-size: 12px; }
-  .top-actions { flex: 0 0 auto; justify-content: space-between; gap: 7px; }
+  .top-actions { flex: 0 0 auto; width: 100%; justify-content: space-between; gap: 7px; margin: 0; }
   .top-actions .button { flex: 1 1 auto; }
   .upload-provider-select { min-width: 0; }
   .button { min-height: 35px; padding-inline: 10px; font-size: 11px; }
