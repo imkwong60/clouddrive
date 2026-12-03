@@ -164,6 +164,7 @@ dialog#downloadOptionsDialog { overflow: auto; }
 }
 @media (max-width: 680px) {
   .app { display: block; }
+  .search input, .upload-folder-fields input, .share-link-row input { font-size: 16px; }
   .sidebar { padding: 13px 15px 10px; border-right: 0; border-bottom: 1px solid #e5e9f1; }
   .brand { padding: 0 2px 12px; }
   .brand-logo { flex-basis: 34px; width: 34px; height: 34px; }
