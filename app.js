@@ -7,6 +7,7 @@
   const GOOGLE_MAX_FILE_SIZE = 5_000_000_000_000;
   const ONEDRIVE_MAX_FILE_SIZE = 250_000_000_000;
   const ZIP_MAX_SIZE = 1_000_000_000;
+  const ZIP_MAX_ENTRIES = 0xffff;
   const MAX_IMAGE_PIXELS = 40_000_000;
   const MAX_VIDEO_CONVERT_SIZE = 100 * 1024 * 1024;
   const MAX_VIDEO_CONVERT_DURATION = 10 * 60;
@@ -764,32 +765,85 @@
     return new File(chunks, name, { type });
   }
 
-  async function prepareSelectedZipDownload(entries) {
-    const expectedSize = entries.reduce((total, entry) => total + (Number(entry.size) || 0), 0);
+  async function collectFolderDownloadEntries(folder, entries) {
+    const rootName = String(folder.name || "資料夾");
+    const queue = [{ id: folder.id, provider: folder.provider, path: rootName }];
+    const visitedFolders = new Set([folder.provider + ":" + folder.id]);
+    let visitedItems = 0;
+    entries.push({ isDirectory: true, name: rootName, zipName: rootName + "/" });
+
+    while (queue.length) {
+      const current = queue.shift();
+      let pageToken = "";
+      do {
+        setDownloadProgress("正在整理資料夾「" + rootName + "」… " + entries.length + " 個項目");
+        const page = await requestProviderList(current.provider, current.id, "", pageToken);
+        for (const item of page.items) {
+          visitedItems += 1;
+          if (visitedItems > ZIP_MAX_ENTRIES) {
+            throw new Error("資料夾內容超過 65,535 個項目，不能打包 ZIP。");
+          }
+          const itemName = String(item.name || (item.isFolder ? "未命名資料夾" : "未命名檔案"));
+          if (item.isFolder) {
+            const key = item.provider + ":" + item.id;
+            if (visitedFolders.has(key)) continue;
+            visitedFolders.add(key);
+            const path = current.path + "/" + itemName;
+            entries.push({ isDirectory: true, name: itemName, zipName: path + "/" });
+            queue.push({ id: item.id, provider: item.provider, path });
+          } else {
+            entries.push({ ...item, zipName: current.path + "/" + itemName });
+          }
+          if (entries.length > ZIP_MAX_ENTRIES) {
+            throw new Error("資料夾內容超過 65,535 個項目，不能打包 ZIP。");
+          }
+        }
+        pageToken = page.nextPageToken || "";
+      } while (pageToken);
+    }
+  }
+
+  async function prepareSelectedZipDownload(entries, folders, archiveName) {
+    const archiveEntries = entries.map((entry) => ({ ...entry, zipName: entry.name }));
+    for (const folder of folders) await collectFolderDownloadEntries(folder, archiveEntries);
+    if (!archiveEntries.length) throw new Error("沒有可放入 ZIP 的檔案或資料夾。");
+
+    const fileEntries = archiveEntries.filter((entry) => !entry.isDirectory);
+    const expectedSize = fileEntries.reduce((total, entry) => total + (Number(entry.size) || 0), 0);
     if (expectedSize > ZIP_MAX_SIZE) throw new Error("所選檔案合計超過 1 GB，不能打包 ZIP。");
     const files = [];
+    const entryNames = [];
     let downloadedBytes = 0;
-    for (let index = 0; index < entries.length; index += 1) {
-      const entry = entries[index];
-      setDownloadProgress("正在下載「" + entry.name + "」（" + (index + 1) + "/" + entries.length + "）…",
-        expectedSize ? downloadedBytes / expectedSize * 100 : undefined);
+    let downloadedFiles = 0;
+    for (const entry of archiveEntries) {
+      if (entry.isDirectory) {
+        files.push(new File([], "資料夾"));
+        entryNames.push(entry.zipName);
+        continue;
+      }
+      downloadedFiles += 1;
+      const progressLabel = "正在下載「" + entry.name + "」（" + downloadedFiles + "/" + fileEntries.length + "）…";
+      setDownloadProgress(progressLabel, expectedSize ? downloadedBytes / expectedSize * 100 : undefined);
       const file = await fetchDownloadFile(entry, downloadedBytes, (fileBytes) => {
         const percent = expectedSize ? (downloadedBytes + fileBytes) / expectedSize * 100 : undefined;
-        setDownloadProgress("正在下載「" + entry.name + "」（" + (index + 1) + "/" + entries.length + "）…", percent);
+        setDownloadProgress(progressLabel, percent);
       });
       downloadedBytes += file.size;
       files.push(file);
+      const separatorIndex = entry.zipName.lastIndexOf("/");
+      const directory = separatorIndex >= 0 ? entry.zipName.slice(0, separatorIndex + 1) : "";
+      entryNames.push(directory + (file.name || entry.name));
     }
     if (downloadedBytes > ZIP_MAX_SIZE) throw new Error("下載檔案合計超過 1 GB，不能打包 ZIP。");
 
     setDownloadProgress("正在建立 ZIP…", 0);
     const archive = await ZipArchive.create(files, (processed, total) => {
       setDownloadProgress("正在建立 ZIP…", total ? processed / total * 100 : 100);
-    }, ZIP_MAX_SIZE);
+    }, ZIP_MAX_SIZE, entryNames);
     const objectUrl = URL.createObjectURL(archive);
     state.pendingDownload.objectUrl = objectUrl;
     ui.downloadZipLink.href = objectUrl;
-    ui.downloadZipLink.download = archiveNameForFiles(files);
+    ui.downloadZipLink.download = archiveName || archiveNameForFiles(files);
     ui.downloadZipLink.hidden = false;
     ui.confirmDownload.hidden = true;
     ui.downloadProgressText.textContent = "ZIP 已準備好，請按「下載 ZIP」。";
@@ -804,31 +858,40 @@
     const selected = Array.from(state.selected.values());
     const folders = selected.filter((entry) => entry.isFolder);
     const entries = selected.filter((entry) => !entry.isFolder);
-    if (!entries.length) return;
-    if (entries.length === 1) {
-      if (folders.length) toast("資料夾不會納入下載。");
+    if (!selected.length) return;
+    if (!folders.length && entries.length === 1) {
       startIndividualDownloads(entries);
       return;
     }
 
     const estimatedSize = entries.reduce((total, entry) => total + (Number(entry.size) || 0), 0);
-    const zipDisabled = estimatedSize > ZIP_MAX_SIZE || entries.length > 0xffff;
-    state.pendingDownload = { entries, objectUrl: "", zipDisabled };
-    ui.downloadSummary.textContent = "已選取 " + entries.length + " 個檔案" +
-      (folders.length ? "；" + folders.length + " 個資料夾不會納入下載。" : "。");
+    const zipDisabled = estimatedSize > ZIP_MAX_SIZE || selected.length > ZIP_MAX_ENTRIES;
+    state.pendingDownload = {
+      entries,
+      folders,
+      objectUrl: "",
+      zipDisabled,
+      archiveName: archiveNameForSelection(entries, folders)
+    };
+    ui.downloadSummary.textContent = folders.length
+      ? "已選取 " + entries.length + " 個檔案及 " + folders.length + " 個資料夾；ZIP 會包含資料夾內的檔案和子資料夾。"
+      : "已選取 " + entries.length + " 個檔案。";
     ui.downloadHelp.textContent = zipDisabled
-      ? "ZIP 下載限制為 1 GB 及 65,535 個檔案；目前超出限制，仍可個別下載。"
-      : "ZIP 下載上限為 1 GB，會在此裝置暫存檔案；下載完成後需解壓縮才能使用內含檔案。";
-    ui.downloadIndividual.checked = true;
-    ui.downloadIndividual.disabled = false;
-    ui.downloadZip.checked = false;
+      ? "ZIP 下載限制為 1 GB 及 65,535 個項目；目前已超出限制，仍可個別下載檔案。"
+      : folders.length
+        ? "資料夾會遞迴打包；來源檔案及 ZIP 成品上限各為 1 GB，最多 65,535 個項目，並會暫存於此裝置。"
+        : "ZIP 下載上限為 1 GB，會在此裝置暫存檔案；下載完成後需解壓縮才能使用內含檔案。";
+    const preferZip = folders.length > 0 && !zipDisabled;
+    ui.downloadIndividual.checked = !preferZip;
+    ui.downloadIndividual.disabled = entries.length === 0;
     ui.downloadZip.disabled = zipDisabled;
+    ui.downloadZip.checked = preferZip;
     ui.downloadProgress.hidden = true;
     ui.downloadProgressText.textContent = "";
     ui.downloadProgressBar.removeAttribute("value");
     ui.confirmDownload.hidden = false;
     ui.confirmDownload.disabled = false;
-    ui.confirmDownload.textContent = "開始下載";
+    ui.confirmDownload.textContent = preferZip ? "準備 ZIP" : "開始下載";
     ui.cancelDownload.disabled = false;
     ui.downloadZipLink.hidden = true;
     ui.downloadZipLink.removeAttribute("href");
@@ -853,7 +916,7 @@
     ui.downloadIndividual.disabled = true;
     ui.downloadZip.disabled = true;
     try {
-      await prepareSelectedZipDownload(pending.entries);
+      await prepareSelectedZipDownload(pending.entries, pending.folders, pending.archiveName);
     } catch (error) {
       setDownloadProgress("ZIP 準備失敗：" + error.message);
       toast(error.message, true);
@@ -861,7 +924,7 @@
       ui.confirmDownload.disabled = false;
       ui.confirmDownload.textContent = "重試 ZIP";
       ui.cancelDownload.disabled = false;
-      ui.downloadIndividual.disabled = false;
+      ui.downloadIndividual.disabled = pending.entries.length === 0;
       ui.downloadZip.disabled = pending.zipDisabled;
     } finally {
       state.downloading = false;
@@ -897,7 +960,7 @@
     const allLoadedSelected = state.items.length > 0 && state.items.every((item) => state.selected.has(item.provider + ":" + item.id));
     ui.selectAll.disabled = state.items.length === 0 || allLoadedSelected;
     ui.clearSelection.disabled = state.selected.size === 0;
-    ui.downloadSelected.disabled = state.downloading || !Array.from(state.selected.values()).some((item) => !item.isFolder);
+    ui.downloadSelected.disabled = state.downloading || state.selected.size === 0;
     const providers = new Set(Array.from(state.selected.values()).map((item) => item.provider));
     const movable = providers.size === 1 && state.provider !== "all" && providers.has(state.provider);
     ui.move.disabled = !movable || state.selected.size === 0 || !state.providers[state.provider];
@@ -1234,6 +1297,16 @@
 
   function archiveNameForFiles(files) {
     return makeFileName(files[0], "zip").replace(/\.zip$/i, "") + "-等" + files.length + "個檔案.zip";
+  }
+
+  function archiveNameForSelection(entries, folders) {
+    if (!folders.length) return archiveNameForFiles(entries);
+    const total = entries.length + folders.length;
+    const base = String(folders[0].name || "資料夾")
+      .replace(/\.zip$/i, "")
+      .replace(/[\\/:*?"<>|]/g, "_")
+      .trim() || "資料夾";
+    return base + (total > 1 ? "-等" + total + "個項目" : "") + ".zip";
   }
 
   function appendUploadLimit(text, className = "") {
