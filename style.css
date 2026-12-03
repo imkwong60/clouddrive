@@ -15,7 +15,6 @@ button { cursor: pointer; }
 .main { width: 100%; max-width: 1600px; min-width: 0; margin: 0 auto; padding: 28px clamp(20px, 4vw, 58px) 20px; }
 .topbar { display: flex; flex-direction: column; align-items: stretch; gap: 12px; margin-bottom: 24px; }
 .topbar-first-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.brand-line { display: flex; min-width: 0; align-items: center; gap: 12px; }
 .brand { display: flex; flex: 0 0 auto; align-items: center; gap: 12px; color: inherit; text-decoration: none; }
 .brand-logo { flex: 0 0 40px; width: 40px; height: 40px; border-radius: 13px; }
 .brand strong, .provider-button strong, .provider-button small { display: block; }
@@ -33,15 +32,8 @@ button { cursor: pointer; }
 .provider-mark { display: grid; flex: 0 0 30px; width: 30px; height: 30px; place-items: center; border-radius: 9px; font-weight: 800; }
 .google-mark { color: #3974de; background: #e8f0fe; }
 .ms-mark { color: #7657c7; background: #f0ecff; }
-.provider-button i, .connection i { width: 7px; height: 7px; margin-left: auto; border-radius: 99px; background: #c4cad5; }
-.provider-button i.connected, .connection i.online { background: #2ab77c; box-shadow: 0 0 0 3px #e3f7ee; }
-.connection { display: flex; align-items: center; gap: 9px; color: #77839a; font-size: 11px; }
-.connection i { margin: 0; }
 .quiet-button { border: 0; padding: 7px 0; color: #66738b; background: transparent; font-size: 11px; }
 .top-actions { display: flex; flex: 0 0 auto; width: 100%; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 9px; }
-.disconnect-button { flex: 0 0 36px; color: #66738b; }
-.disconnect-button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; }
-.disconnect-button[hidden] { display: none; }
 .upload-provider-select { min-width: 135px; color: #43516a; cursor: pointer; }
 .button { min-height: 38px; border: 1px solid transparent; border-radius: 9px; padding: 0 14px; font-size: 12px; font-weight: 650; }
 .button:disabled { cursor: not-allowed; opacity: .48; }
@@ -91,12 +83,12 @@ input[type="checkbox"] { accent-color: #496bea; }
 .preview-cell { display: none; }
 .provider-tag { display: inline-block; border-radius: 99px; padding: 4px 8px; color: #526484; background: #f2f5fa; font-size: 10px; }
 .type-tag { display: inline-block; border-radius: 99px; padding: 4px 8px; color: #526484; background: #f2f5fa; font-size: 10px; font-weight: 650; white-space: nowrap; }
-.type-tag[data-category="資料夾"] { color: #4358b6; background: #e7ecff; }
+.type-tag[data-category="資料夾"] { color: #8b6221; background: #fff0c2; }
 .type-tag[data-category="圖片"] { color: #7657c7; background: #f0ecff; }
 .type-tag[data-category="影片"] { color: #a44952; background: #fff0f1; }
 .type-tag[data-category="壓縮檔"] { color: #8b6221; background: #fff7e6; }
 .type-tag[data-category="ZIP"], .type-tag[data-category="RAR"], .type-tag[data-category="7Z"] { color: #8b6221; background: #fff7e6; }
-.folder-row td { background: #f4f6ff; }
+.folder-row td { background: #fff9e8; }
 .row-actions { display: flex; justify-content: flex-end; gap: 5px; white-space: nowrap; }
 .row-actions button, .row-actions a { border: 0; padding: 5px 6px; color: #66738b; background: transparent; font-size: 10px; text-decoration: none; }
 .row-actions button:hover, .row-actions a:hover { color: #496bea; }
@@ -158,7 +150,6 @@ dialog#downloadOptionsDialog { overflow: auto; }
   .main { padding: 18px 13px 20px; }
   .topbar { gap: 12px; margin-bottom: 16px; }
   .topbar-first-row { min-height: 40px; }
-  .brand-line { gap: 10px; }
   .brand-logo { flex-basis: 34px; width: 34px; height: 34px; }
   .provider-list { flex: 0 0 auto; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100%; max-width: none; margin: 0; }
   .provider-button { gap: 6px; padding: 8px; }
@@ -168,7 +159,6 @@ dialog#downloadOptionsDialog { overflow: auto; }
   .provider-mark { flex-basis: 25px; width: 25px; height: 25px; font-size: 12px; }
   .top-actions { flex: 0 0 auto; justify-content: space-between; gap: 7px; }
   .top-actions .button { flex: 1 1 auto; }
-  .top-actions .disconnect-button { flex: 0 0 36px; }
   .upload-provider-select { min-width: 0; }
   .button { min-height: 35px; padding-inline: 10px; font-size: 11px; }
   .workspace-heading { padding: 13px; }
@@ -209,9 +199,9 @@ dialog#downloadOptionsDialog { overflow: auto; }
   tbody .date-cell { grid-row: 3; }
   tbody .size-cell { grid-row: 4; }
   tbody .type-cell { grid-column: 1; grid-row: 5; }
-  .folder-row .type-tag { border: 1px solid #cbd6ff; }
+  .folder-row .type-tag { border: 1px solid #f1dfaa; }
   tbody .action-cell { grid-column: 1 / -1; grid-row: 6; border-top: 1px solid #f0f2f6; padding: 4px 8px 0; }
-  tbody .folder-row { cursor: pointer; border-color: #cbd6ff; border-left: 3px solid #6479dc; background: #f4f6ff; }
+  tbody .folder-row { cursor: pointer; border-color: #f1dfaa; border-left: 3px solid #d4a83c; background: #fff9e8; }
   tbody .folder-row td { background: transparent; }
   .row-actions { height: 32px; justify-content: stretch; gap: 6px; }
   .row-actions button, .row-actions a {
