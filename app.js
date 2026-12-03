@@ -627,9 +627,9 @@
       const actions = document.createElement("div");
       actions.className = "row-actions";
       if (!item.isFolder) {
-        const download = document.createElement("a");
-        download.textContent = "下載";
-        download.href = cloudUrl(item.provider, "download", item.id);
+        const download = makeButton("下載", "download");
+        download.dataset.id = item.id;
+        download.dataset.provider = item.provider;
         actions.append(download);
       }
       const rename = makeButton("重新命名", "rename");
@@ -969,6 +969,19 @@
     const item = state.items.find((entry) => entry.id === id && entry.provider === provider);
     if (action === "open" && item) return navigateTo(item);
     if (action === "preview" && item) return preview(item);
+    if (action === "download" && item && !item.isFolder) {
+      if (state.selected.has(provider + ":" + id)) {
+        openSelectedDownloadOptions();
+      } else {
+        startIndividualDownloads([{
+          id: item.id,
+          provider,
+          name: item.name,
+          size: Number(item.size) || 0
+        }]);
+      }
+      return;
+    }
     if (action === "share" && item) {
       if (!window.confirm("建立唯讀公開分享連結？任何持有連結的人都可以檢視「" + item.name + "」。")) return;
       try {
@@ -1444,20 +1457,66 @@
         if (event.lengthComputable) onProgress(start + event.loaded);
       });
       xhr.addEventListener("load", () => {
-        const isFinalChunk = end === file.size;
-        const statusAccepted = xhr.status >= 200 && xhr.status < 300;
-        if ((isFinalChunk && statusAccepted && xhr.status !== 202) ||
-            (!isFinalChunk && (statusAccepted || xhr.status === 308))) {
-          resolve();
-          return;
-        }
-        const detail = (xhr.responseText || "").slice(0, 180);
-        reject(new Error("上傳「" + file.name + "」失敗（" + xhr.status + "）" + (detail ? "：" + detail : "。")));
+        resolve({
+          status: xhr.status,
+          range: xhr.getResponseHeader("Range"),
+          detail: (xhr.responseText || "").slice(0, 180)
+        });
       });
-      xhr.addEventListener("error", () => reject(new Error("上傳「" + file.name + "」時網絡中斷。")));
-      xhr.addEventListener("abort", () => reject(new Error("上傳「" + file.name + "」已中止。")));
+      xhr.addEventListener("error", () => reject(new Error("瀏覽器未能取得「" + file.name + "」的雲端上傳回覆。")));
+      xhr.addEventListener("abort", () => reject(new Error("「" + file.name + "」的上傳請求已中止。")));
       xhr.send(file.slice(start, end));
     });
+  }
+
+  function queryGoogleUploadStatus(uploadUrl, fileSize) {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("PUT", uploadUrl);
+      xhr.setRequestHeader("Content-Range", "bytes */" + fileSize);
+      xhr.addEventListener("load", () => {
+        resolve({
+          status: xhr.status,
+          range: xhr.getResponseHeader("Range"),
+          detail: (xhr.responseText || "").slice(0, 180)
+        });
+      });
+      xhr.addEventListener("error", () => reject(new Error("瀏覽器未能取得 Google Drive 上傳狀態回覆。")));
+      xhr.addEventListener("abort", () => reject(new Error("查詢 Google Drive 上傳狀態已中止。")));
+      xhr.send();
+    });
+  }
+
+  function googleUploadNextOffset(range, fileSize) {
+    if (!range) return 0;
+    const match = /^(?:bytes\s*=?\s*)?(\d+)-(\d+)$/i.exec(range.trim());
+    if (!match) throw new Error("Google Drive 回傳無效的上傳位元組範圍。");
+    const firstByte = Number(match[1]);
+    const lastByte = Number(match[2]);
+    if (firstByte !== 0 || !Number.isSafeInteger(lastByte) || lastByte < 0 || lastByte >= fileSize) {
+      throw new Error("Google Drive 回傳超出檔案範圍的上傳位置。");
+    }
+    return lastByte + 1;
+  }
+
+  function uploadResponseError(file, response) {
+    return new Error("上傳「" + file.name + "」失敗（" + response.status + "）" +
+      (response.detail ? "：" + response.detail : "。"));
+  }
+
+  async function googleUploadPosition(uploadUrl, file) {
+    const response = await queryGoogleUploadStatus(uploadUrl, file.size);
+    if (response.status === 200 || response.status === 201) {
+      return { complete: true, nextOffset: file.size };
+    }
+    if (response.status !== 308) {
+      throw new Error("查詢 Google Drive 上傳狀態失敗（" + response.status + "）" +
+        (response.detail ? "：" + response.detail : "。"));
+    }
+    return {
+      complete: false,
+      nextOffset: googleUploadNextOffset(response.range, file.size)
+    };
   }
 
   async function cancelUploadSession(provider, uploadUrl) {
@@ -1481,15 +1540,100 @@
       parentId
     }, provider);
     try {
-      for (let start = 0; start < file.size; start += chunkSize) {
-        const end = Math.min(start + chunkSize, file.size);
-        await sendUploadChunk(uploadUrl, file, start, end, (bytesSent) => {
-          const percent = bytesSent / file.size * 100;
-          const progressText = formatUploadSize(Math.min(bytesSent, file.size)) + " / " + formatUploadSize(file.size) + " · " + Math.floor(percent) + "%";
-          setUploadActivity("正在上傳「" + file.name + "」（" + fileIndex + "/" + fileCount + "）", Math.min(99.9, percent), progressText);
-        });
+      if (provider === "google") {
+        let start = 0;
+        let stalledAttempts = 0;
+        let complete = false;
+        while (!complete && start < file.size) {
+          const end = Math.min(start + chunkSize, file.size);
+          let response;
+          try {
+            response = await sendUploadChunk(uploadUrl, file, start, end, (bytesSent) => {
+              const percent = bytesSent / file.size * 100;
+              const progressText = formatUploadSize(Math.min(bytesSent, file.size)) + " / " + formatUploadSize(file.size) + " · " + Math.floor(percent) + "%";
+              setUploadActivity("正在上傳「" + file.name + "」（" + fileIndex + "/" + fileCount + "）", Math.min(99.9, percent), progressText);
+            });
+          } catch (error) {
+            let position;
+            try {
+              position = await googleUploadPosition(uploadUrl, file);
+            } catch (statusError) {
+              throw new Error(error.message + "；無法確認 Google Drive 上傳狀態：" + statusError.message);
+            }
+            if (position.complete) {
+              complete = true;
+              break;
+            }
+            if (position.nextOffset <= start) {
+              stalledAttempts += 1;
+              if (stalledAttempts >= 3) {
+                throw new Error(error.message + "；Google Drive 連續 3 次確認沒有收到新資料。");
+              }
+            } else {
+              stalledAttempts = 0;
+            }
+            start = position.nextOffset;
+            continue;
+          }
+
+          if (response.status === 200 || response.status === 201) {
+            complete = true;
+            break;
+          }
+          let nextOffset;
+          if (response.status === 308) {
+            nextOffset = googleUploadNextOffset(response.range, file.size);
+          } else {
+            let position;
+            try {
+              position = await googleUploadPosition(uploadUrl, file);
+            } catch (statusError) {
+              throw new Error(uploadResponseError(file, response).message +
+                "；無法確認 Google Drive 上傳狀態：" + statusError.message);
+            }
+            if (position.complete) {
+              complete = true;
+              break;
+            }
+            if (response.status < 500 && (response.status < 200 || response.status >= 300)) {
+              throw uploadResponseError(file, response);
+            }
+            nextOffset = position.nextOffset;
+          }
+          if (nextOffset <= start) {
+            stalledAttempts += 1;
+            if (stalledAttempts >= 3) {
+              throw new Error("Google Drive 連續 3 次確認沒有收到新資料，已停止重試。");
+            }
+          } else {
+            stalledAttempts = 0;
+          }
+          start = nextOffset;
+        }
+        if (!complete) {
+          const position = await googleUploadPosition(uploadUrl, file);
+          if (!position.complete) {
+            throw new Error("Google Drive 已收到 " + formatUploadSize(position.nextOffset) +
+              " / " + formatUploadSize(file.size) + "，但回報上傳尚未完成。");
+          }
+        }
+      } else {
+        for (let start = 0; start < file.size; start += chunkSize) {
+          const end = Math.min(start + chunkSize, file.size);
+          const response = await sendUploadChunk(uploadUrl, file, start, end, (bytesSent) => {
+            const percent = bytesSent / file.size * 100;
+            const progressText = formatUploadSize(Math.min(bytesSent, file.size)) + " / " + formatUploadSize(file.size) + " · " + Math.floor(percent) + "%";
+            setUploadActivity("正在上傳「" + file.name + "」（" + fileIndex + "/" + fileCount + "）", Math.min(99.9, percent), progressText);
+          });
+          const isFinalChunk = end === file.size;
+          const statusAccepted = response.status >= 200 && response.status < 300;
+          if (!((isFinalChunk && statusAccepted && response.status !== 202) ||
+              (!isFinalChunk && (statusAccepted || response.status === 308)))) {
+            throw uploadResponseError(file, response);
+          }
+        }
       }
-      setUploadActivity("正在確認「" + file.name + "」已完成…", 99.9);
+      setUploadActivity("「" + file.name + "」上傳完成", 100);
     } catch (error) {
       const message = error.message.replace(/[。.]$/, "");
       if (provider === "onedrive") {
