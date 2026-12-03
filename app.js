@@ -327,7 +327,6 @@
       $("#" + provider + "Status").classList.toggle("connected", Boolean(account));
       renderStorageInfo(provider);
     }
-    $("#connectedCount").textContent = String(connectedProviders().length);
     const online = navigator.onLine;
     $("#connectionLabel").textContent = online ? "線上" : "離線";
     $("#connectionDot").classList.toggle("online", online);
