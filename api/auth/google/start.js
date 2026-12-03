@@ -10,7 +10,9 @@ module.exports = function handler(req, res) {
     const verifier = crypto.randomBytes(32).toString("base64url");
     const challenge = crypto.createHash("sha256").update(verifier).digest("base64url");
     const redirectUri = appUrl("/api/auth/google/callback");
-    const cookieValue = seal({ provider: "google", state, verifier });
+    const accountId = typeof req.query.accountId === "string" ? req.query.accountId : "";
+    const loginHint = typeof req.query.login_hint === "string" ? req.query.login_hint : "";
+    const cookieValue = seal({ provider: "google", state, verifier, accountId });
     res.setHeader("Set-Cookie", cookieHeader("cloud_oauth_state", encodeURIComponent(cookieValue), 600));
     const authorize = new URL("https://accounts.google.com/o/oauth2/v2/auth");
     authorize.search = new URLSearchParams({
@@ -19,7 +21,8 @@ module.exports = function handler(req, res) {
       response_type: "code",
       scope: "openid email profile https://www.googleapis.com/auth/drive",
       access_type: "offline",
-      prompt: "consent",
+      prompt: "select_account consent",
+      ...(loginHint ? { login_hint: loginHint } : {}),
       state,
       code_challenge: challenge,
       code_challenge_method: "S256"
