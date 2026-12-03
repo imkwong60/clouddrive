@@ -91,6 +91,11 @@
     zoomIn: $("#zoomInButton"),
     shareDialog: $("#shareDialog"),
     shareLink: $("#shareLinkInput"),
+    accountActions: $("#accountActionsDialog"),
+    accountActionsName: $("#accountActionsName"),
+    reauthorizeAccount: $("#reauthorizeAccountButton"),
+    unlinkAccount: $("#unlinkAccountButton"),
+    cancelAccountActions: $("#cancelAccountActions"),
     downloadDialog: $("#downloadOptionsDialog"),
     downloadSummary: $("#downloadSelectionSummary"),
     downloadIndividual: $("#downloadIndividualOption"),
@@ -112,6 +117,10 @@
     drag: null
   };
   let fileDragDepth = 0;
+  let accountActionTarget = null;
+  let accountPress = null;
+  let suppressAccountClick = false;
+  let suppressAccountPointerId = null;
 
   function openDb() {
     return new Promise((resolve, reject) => {
@@ -364,15 +373,30 @@
     startAccountAuth(account.provider, { accountId: account.id, reauth: true, email: account.email || "" });
   }
 
+  function showAccountActions(account) {
+    if (!account || ui.accountActions.open) return;
+    accountActionTarget = account;
+    ui.accountActionsName.textContent = accountButtonLabel(account);
+    ui.accountActions.showModal();
+  }
+
+  function suppressLongPressClick(pointerId) {
+    suppressAccountClick = true;
+    suppressAccountPointerId = pointerId;
+    window.setTimeout(() => {
+      if (suppressAccountPointerId === pointerId) {
+        suppressAccountClick = false;
+        suppressAccountPointerId = null;
+      }
+    }, 1000);
+  }
+
   async function unlinkAccount(account) {
     if (state.uploading) {
       toast("目前有上傳作業，請完成後再解除連結。", true);
       return;
     }
     const label = accountDisplayName(account);
-    if (!window.confirm(
-      "確定解除「" + label + "」的連結？\n\n只會從本應用程式移除此帳戶，不會刪除雲端檔案。若要撤銷 Google 或 Microsoft 帳戶層級的應用授權，需另外到該帳戶設定操作。"
-    )) return;
     const params = new URLSearchParams({ provider: account.provider, accountId: account.id });
     try {
       await callApi("/api/auth/logout?" + params.toString(), { method: "POST" });
@@ -436,6 +460,7 @@
       button.className = "provider-button" + (state.viewAccountId === account.id ? " active" : "");
       button.dataset.accountId = account.id;
       button.dataset.provider = account.provider;
+      button.title = "長按或按右鍵管理帳戶";
       const markClass = account.provider === "google" ? "google-mark" : "ms-mark";
       const markText = account.provider === "google" ? "G" : "◩";
       const storage = document.createElement("small");
@@ -457,16 +482,7 @@
       mark.textContent = markText;
 
       button.append(mark, details);
-      const unlink = document.createElement("button");
-      unlink.type = "button";
-      unlink.className = "unlink-account-button";
-      unlink.dataset.action = "unlink";
-      unlink.dataset.accountId = account.id;
-      unlink.dataset.provider = account.provider;
-      unlink.setAttribute("aria-label", "解除連結 " + accountDisplayName(account));
-      unlink.title = "解除連結";
-      unlink.textContent = "×";
-      card.append(button, unlink);
+      card.append(button);
       accountList.append(card);
     }
 
@@ -2217,11 +2233,11 @@
   }
 
   ui.providerList.addEventListener("click", async (event) => {
-    const unlink = event.target.closest(".unlink-account-button");
-    if (unlink && ui.providerList.contains(unlink)) {
+    const accountButton = event.target.closest(".connected-account .provider-button");
+    if (suppressAccountClick && accountButton) {
+      suppressAccountClick = false;
+      event.preventDefault();
       event.stopPropagation();
-      const account = findAccount(unlink.dataset.accountId);
-      if (account) await unlinkAccount(account);
       return;
     }
     const button = event.target.closest(".provider-button");
@@ -2250,16 +2266,75 @@
     updateBreadcrumbs();
     loadFiles();
   });
-  ui.providerList.addEventListener("contextmenu", (event) => {
-    const button = event.target.closest(".provider-button");
-    if (!button || !ui.providerList.contains(button)) return;
-    const accountId = button.dataset.accountId;
-    if (!accountId || accountId === "all" || button.dataset.action === "link") return;
-    event.preventDefault();
-    const account = findAccount(accountId);
+  ui.providerList.addEventListener("pointerdown", (event) => {
+    if (event.pointerType !== "touch" || event.button !== 0) return;
+    const button = event.target.closest(".connected-account .provider-button");
+    const account = button && findAccount(button.dataset.accountId);
     if (!account) return;
-    const choice = window.confirm("帳戶「" + accountDisplayName(account) + "」\n\n確定 = 重新授權\n取消 = 關閉");
-    if (choice) reauthorizeAccount(account);
+    if (accountPress) window.clearTimeout(accountPress.timer);
+    const press = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, timer: 0 };
+    press.timer = window.setTimeout(() => {
+      if (accountPress !== press) return;
+      accountPress = null;
+      suppressLongPressClick(press.pointerId);
+      showAccountActions(account);
+    }, 650);
+    accountPress = press;
+  });
+  document.addEventListener("pointermove", (event) => {
+    if (!accountPress || event.pointerId !== accountPress.pointerId) return;
+    if (Math.hypot(event.clientX - accountPress.x, event.clientY - accountPress.y) > 12) {
+      window.clearTimeout(accountPress.timer);
+      accountPress = null;
+    }
+  });
+  for (const eventName of ["pointerup", "pointercancel"]) {
+    document.addEventListener(eventName, (event) => {
+      if (accountPress && event.pointerId === accountPress.pointerId) {
+        window.clearTimeout(accountPress.timer);
+        accountPress = null;
+      }
+      if (suppressAccountPointerId === event.pointerId) {
+        window.setTimeout(() => {
+          if (suppressAccountPointerId === event.pointerId) {
+            suppressAccountClick = false;
+            suppressAccountPointerId = null;
+          }
+        }, 0);
+      }
+    });
+  }
+  ui.providerList.addEventListener("contextmenu", (event) => {
+    const button = event.target.closest(".connected-account .provider-button");
+    if (!button || !ui.providerList.contains(button)) return;
+    event.preventDefault();
+    if (accountPress) {
+      suppressLongPressClick(accountPress.pointerId);
+      window.clearTimeout(accountPress.timer);
+      accountPress = null;
+    }
+    const account = findAccount(button.dataset.accountId);
+    if (!account) return;
+    showAccountActions(account);
+  });
+  ui.providerList.addEventListener("keydown", (event) => {
+    const button = event.target.closest(".connected-account .provider-button");
+    if (!button || (event.key !== "ContextMenu" && !(event.key === "F10" && event.shiftKey))) return;
+    event.preventDefault();
+    const account = findAccount(button.dataset.accountId);
+    if (account) showAccountActions(account);
+  });
+  ui.accountActions.addEventListener("close", () => { accountActionTarget = null; });
+  ui.cancelAccountActions.addEventListener("click", () => ui.accountActions.close());
+  ui.reauthorizeAccount.addEventListener("click", () => {
+    const account = accountActionTarget;
+    ui.accountActions.close();
+    if (account) startAccountAuth(account.provider, { accountId: account.id, reauth: true, email: account.email || "" });
+  });
+  ui.unlinkAccount.addEventListener("click", async () => {
+    const account = accountActionTarget;
+    ui.accountActions.close();
+    if (account) await unlinkAccount(account);
   });
   ui.refresh.addEventListener("click", () => {
     loadFiles();
