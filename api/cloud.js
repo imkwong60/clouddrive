@@ -28,14 +28,40 @@ function safeMimeType(value) {
     : "application/octet-stream";
 }
 
-function providerFrom(req) {
-  const provider = req.query.provider;
+function accountContextFrom(req) {
+  const query = req.query || {};
+  let provider = typeof query.provider === "string" ? query.provider : "";
+  const accountId = typeof query.accountId === "string" ? query.accountId.trim() : "";
+
+  if (provider !== "google" && provider !== "onedrive") {
+    // Infer provider from accountId when the client only sends accountId.
+    const lower = accountId.toLowerCase();
+    if (lower.startsWith("google:") || lower.startsWith("google_") || lower.startsWith("google-")) {
+      provider = "google";
+    } else if (lower.startsWith("onedrive:") || lower.startsWith("onedrive_") ||
+        lower.startsWith("onedrive-") || lower.startsWith("microsoft:")) {
+      provider = "onedrive";
+    }
+  }
+
   if (provider !== "google" && provider !== "onedrive") {
     const error = new Error("Choose Google Drive or OneDrive.");
     error.statusCode = 400;
     throw error;
   }
-  return provider;
+
+  // Keep accountId on the request so lib/cloud (and future multi-account token lookup)
+  // can select the correct OAuth session without changing every providerRequest call site.
+  if (accountId) {
+    req.accountId = accountId;
+    if (!query.accountId) query.accountId = accountId;
+  }
+  req.provider = provider;
+  return { provider, accountId };
+}
+
+function providerFrom(req) {
+  return accountContextFrom(req).provider;
 }
 
 function googleQueryEscape(value) {
@@ -476,7 +502,9 @@ async function createShareLink(req, res, provider, body) {
 
 module.exports = async function handler(req, res) {
   try {
-    const provider = providerFrom(req);
+    const { provider, accountId } = accountContextFrom(req);
+    // accountId is available for multi-account token resolution in lib/cloud via req.accountId / req.query.accountId
+    void accountId;
     const action = req.query.action || "list";
     if (req.method === "GET" && action === "storage") return await getStorage(req, res, provider);
     if (req.method === "GET" && action === "list") return await listFiles(req, res, provider);
