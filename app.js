@@ -379,6 +379,7 @@
       ui.rows.replaceChildren();
       setLoading(false);
       ui.summary.textContent = "連結帳戶即可開始";
+      ui.summary.hidden = true;
       ui.resultCount.textContent = "—";
       showPanel("尚未連結 " + providerLabel(state.provider), "使用右上方按鈕連結帳戶，並授權檔案存取。");
       return;
@@ -388,6 +389,7 @@
       ui.rows.replaceChildren();
       setLoading(false);
       ui.summary.textContent = "連結帳戶即可開始";
+      ui.summary.hidden = true;
       ui.resultCount.textContent = "—";
       showPanel("先連結一個雲端帳戶", "登入後即可在同一個介面瀏覽你的檔案。");
       return;
@@ -452,6 +454,7 @@
       const totalPagesAvailable = Object.values(state.nextPageToken).some(Boolean);
       ui.loadMore.hidden = !totalPagesAvailable;
       ui.summary.textContent = (state.search ? "搜尋結果" : "目前資料夾") + " · " + state.items.length + " 項";
+      ui.summary.hidden = false;
       ui.resultCount.textContent = state.items.length + " 個項目";
       if (!state.items.length) showPanel(state.search ? "找不到符合的檔案" : "這裡目前是空的", state.search ? "試試其他關鍵字。" : "你可以上傳檔案或建立資料夾。");
       else ui.panel.hidden = true;
@@ -479,6 +482,7 @@
           state.nextPageToken = {};
           renderItems();
           ui.summary.textContent = "離線快取 · " + state.items.length + " 項";
+          ui.summary.hidden = false;
           ui.resultCount.textContent = state.items.length + " 個項目";
           ui.loadMore.hidden = true;
           setNotice("目前離線，這是 " + new Date(cached.savedAt).toLocaleString() + " 的快取清單。", "offline");
@@ -675,21 +679,19 @@
   function updateBreadcrumbs() {
     ui.breadcrumbs.replaceChildren();
     ui.back.disabled = state.breadcrumbs.length === 0;
-    const rootLabel = state.search ? "搜尋結果" : state.provider === "all" ? "所有雲端" : "我的檔案";
-    const root = document.createElement("button");
-    root.type = "button";
-    root.textContent = rootLabel;
-    root.dataset.depth = "-1";
-    ui.breadcrumbs.append(root);
+    ui.breadcrumbs.hidden = state.breadcrumbs.length === 0;
     state.breadcrumbs.forEach((folder, index) => {
-      const divider = document.createElement("span");
-      divider.textContent = "/";
-      divider.setAttribute("aria-hidden", "true");
+      if (index > 0) {
+        const divider = document.createElement("span");
+        divider.textContent = "/";
+        divider.setAttribute("aria-hidden", "true");
+        ui.breadcrumbs.append(divider);
+      }
       const button = document.createElement("button");
       button.type = "button";
       button.textContent = folder.name;
       button.dataset.depth = String(index);
-      ui.breadcrumbs.append(divider, button);
+      ui.breadcrumbs.append(button);
     });
   }
 
