@@ -14,36 +14,32 @@
 </head>
 <body>
   <div class="app">
-    <aside class="sidebar">
-      <a class="brand" href="./"><img class="brand-logo" src="./icon.svg" alt=""><span><strong>雲盤本本</strong><small>PERSONAL CLOUDS</small></span></a>
-      <p class="side-label">雲端帳戶</p>
-      <button class="provider-button all-button" data-provider="all" type="button"><span class="provider-mark all-mark">☁</span><span><strong>所有雲端</strong><small>統一檢視與搜尋</small></span></button>
-      <section class="provider-list" aria-label="雲端帳戶">
-        <button class="provider-button active" data-provider="google" type="button"><span class="provider-mark google-mark">G</span><span class="provider-details"><strong>Google Drive</strong><small id="googleAccount">未連結</small><small class="storage-info" id="googleStorageInfo" aria-live="polite" hidden></small></span><i id="googleStatus"></i></button>
-        <button class="provider-button" data-provider="onedrive" type="button"><span class="provider-mark ms-mark">◩</span><span class="provider-details"><strong>OneDrive</strong><small id="onedriveAccount">未連結</small><small class="storage-info" id="onedriveStorageInfo" aria-live="polite" hidden></small></span><i id="onedriveStatus"></i></button>
-      </section>
-      <div class="sidebar-note"><strong>同一個工作區</strong><p>各雲端的檔案仍留在原服務。連結帳戶後，可在這裡集中瀏覽和管理。</p></div>
-      <div class="sidebar-bottom"><span class="connection"><i id="connectionDot"></i><span id="connectionLabel">檢查連線</span></span><button class="quiet-button" id="disconnectButton" type="button" hidden>中斷目前帳戶</button></div>
-    </aside>
     <main class="main">
       <header class="topbar">
-        <div><p class="eyebrow">PERSONAL CLOUD WORKSPACE</p><h1 id="providerTitle">Google Drive</h1></div>
+        <a class="brand" href="./"><img class="brand-logo" src="./icon.svg" alt=""><span><strong>雲盤本本</strong><small>PERSONAL CLOUD WORKSPACE</small></span></a>
+        <h1 class="sr-only" id="providerTitle">Google Drive</h1>
+        <nav class="provider-list" aria-label="雲端帳戶">
+          <button class="provider-button all-button" data-provider="all" type="button"><span class="provider-mark all-mark">☁</span><span class="provider-details"><strong>所有雲端</strong><small>統一檢視與搜尋</small></span></button>
+          <button class="provider-button active" data-provider="google" type="button"><span class="provider-mark google-mark">G</span><span class="provider-details"><strong>Google Drive</strong><small id="googleAccount">未連結</small><small class="storage-info" id="googleStorageInfo" aria-live="polite" hidden></small></span><i id="googleStatus"></i></button>
+          <button class="provider-button" data-provider="onedrive" type="button"><span class="provider-mark ms-mark">◩</span><span class="provider-details"><strong>OneDrive</strong><small id="onedriveAccount">未連結</small><small class="storage-info" id="onedriveStorageInfo" aria-live="polite" hidden></small></span><i id="onedriveStatus"></i></button>
+        </nav>
         <div class="top-actions">
+          <span class="connection"><i id="connectionDot"></i><span id="connectionLabel">檢查連線</span></span>
+          <button class="quiet-button" id="disconnectButton" type="button" hidden>中斷目前帳戶</button>
           <button class="button button-outline" id="connectButton" type="button">連結 Google Drive</button>
           <select class="button button-outline upload-provider-select" id="uploadProviderSelect" aria-label="上傳至雲端" hidden></select>
           <button class="button button-primary" id="uploadButton" type="button" disabled>＋ 上傳檔案</button>
           <input id="filePicker" type="file" multiple hidden>
         </div>
       </header>
-      <section class="intro">
-        <div><h2>你的檔案，集中管理。</h2><p>跨雲端搜尋、整理檔案；檔案本身仍由 Google 或 Microsoft 保管。</p></div>
-        <div class="account-summary"><span class="account-number" id="connectedCount">0</span><span>個已連結帳戶</span></div>
-      </section>
       <section class="workspace">
         <div class="workspace-heading">
-          <div><div class="breadcrumbs" id="breadcrumbs"><button type="button" data-folder="root">我的檔案</button></div><p id="fileSummary">連結帳戶即可開始</p></div>
-          <div class="toolbar">
+          <div class="workspace-title">
+            <div class="breadcrumbs" id="breadcrumbs"><button type="button" data-folder="root">我的檔案</button></div>
             <label class="search"><span aria-hidden="true">⌕</span><input id="searchInput" type="search" placeholder="搜尋目前雲端…" autocomplete="off"></label>
+            <p id="fileSummary">連結帳戶即可開始</p>
+          </div>
+          <div class="toolbar">
             <button class="button button-outline" id="selectAllButton" type="button" disabled>全選</button>
             <button class="button button-outline" id="clearSelectionButton" type="button" disabled>全不選</button>
             <button class="button button-outline" id="downloadSelectedButton" type="button" disabled>下載所選</button>
