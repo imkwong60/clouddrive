@@ -388,12 +388,17 @@
     if (!list) return;
     list.replaceChildren();
 
+    const actions = document.createElement("div");
+    actions.className = "provider-actions";
+    const accountList = document.createElement("div");
+    accountList.className = "connected-accounts";
+
     const allButton = document.createElement("button");
     allButton.type = "button";
     allButton.className = "provider-button all-button" + (state.viewAccountId === "all" ? " active" : "");
     allButton.dataset.accountId = "all";
     allButton.innerHTML = '<span class="provider-mark all-mark">☁</span><span class="provider-details"><strong>所有雲端</strong><small>統一檢視與搜尋</small></span>';
-    list.append(allButton);
+    actions.append(allButton);
 
     for (const account of accounts) {
       const button = document.createElement("button");
@@ -422,7 +427,7 @@
       mark.textContent = markText;
 
       button.append(mark, details);
-      list.append(button);
+      accountList.append(button);
     }
 
     const addGoogle = document.createElement("button");
@@ -431,7 +436,7 @@
     addGoogle.dataset.action = "link";
     addGoogle.dataset.provider = "google";
     addGoogle.innerHTML = '<span class="provider-mark google-mark">＋</span><span class="provider-details"><strong>連結 Google</strong><small>新增帳戶</small></span>';
-    list.append(addGoogle);
+    actions.append(addGoogle);
 
     const addOneDrive = document.createElement("button");
     addOneDrive.type = "button";
@@ -439,7 +444,9 @@
     addOneDrive.dataset.action = "link";
     addOneDrive.dataset.provider = "onedrive";
     addOneDrive.innerHTML = '<span class="provider-mark ms-mark">＋</span><span class="provider-details"><strong>連結 OneDrive</strong><small>新增帳戶</small></span>';
-    list.append(addOneDrive);
+    actions.append(addOneDrive);
+    list.append(actions);
+    if (accounts.length) list.append(accountList);
   }
 
   function updateHeader() {
