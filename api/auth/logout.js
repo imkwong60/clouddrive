@@ -4,6 +4,7 @@ const {
   assertSameOrigin,
   clearCookie,
   googleAccounts,
+  onedriveAccounts,
   readSession,
   sendError,
   sendJson,
@@ -19,16 +20,20 @@ module.exports = function handler(req, res) {
       return sendJson(res, 400, { error: "Unknown cloud provider." });
     }
     const session = readSession(req);
-    if (provider === "google" && typeof req.query.accountId === "string" && req.query.accountId) {
-      session.googleAccounts = googleAccounts(session);
-      delete session.googleAccounts[req.query.accountId];
-      delete session.providers.google;
-      if (!Object.keys(session.googleAccounts).length) delete session.googleAccounts;
+    if (typeof req.query.accountId === "string" && req.query.accountId) {
+      const accounts = provider === "google" ? googleAccounts(session) : onedriveAccounts(session);
+      delete accounts[req.query.accountId];
+      const key = provider === "google" ? "googleAccounts" : "onedriveAccounts";
+      const legacyKey = provider;
+      if (Object.keys(accounts).length) session[key] = accounts;
+      else delete session[key];
+      delete session.providers[legacyKey];
     } else {
       delete session.providers[provider];
-      if (provider === "google") delete session.googleAccounts;
+      delete session[provider === "google" ? "googleAccounts" : "onedriveAccounts"];
     }
-    if (Object.keys(session.providers).length || Object.keys(session.googleAccounts || {}).length) writeSession(res, session);
+    if (Object.keys(session.providers).length || Object.keys(session.googleAccounts || {}).length ||
+        Object.keys(session.onedriveAccounts || {}).length) writeSession(res, session);
     else clearCookie(res, "cloud_session");
     sendJson(res, 200, { ok: true });
   } catch (error) {
