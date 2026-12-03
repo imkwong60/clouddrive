@@ -16,7 +16,10 @@
   <div class="app">
     <main class="main">
       <header class="topbar">
-        <a class="brand" href="./"><img class="brand-logo" src="./icon.svg" alt=""><span><strong>雲盤本本</strong><small>PERSONAL CLOUD WORKSPACE</small></span></a>
+        <div class="brand-line">
+          <a class="brand" href="./"><img class="brand-logo" src="./icon.svg" alt=""><span><strong>雲盤本本</strong><small>PERSONAL CLOUDS</small></span></a>
+          <span class="connection"><i id="connectionDot"></i><span id="connectionLabel">檢查連線</span></span>
+        </div>
         <h1 class="sr-only" id="providerTitle">Google Drive</h1>
         <nav class="provider-list" aria-label="雲端帳戶">
           <button class="provider-button all-button" data-provider="all" type="button"><span class="provider-mark all-mark">☁</span><span class="provider-details"><strong>所有雲端</strong><small>統一檢視與搜尋</small></span></button>
@@ -24,11 +27,12 @@
           <button class="provider-button" data-provider="onedrive" type="button"><span class="provider-mark ms-mark">◩</span><span class="provider-details"><strong>OneDrive</strong><small id="onedriveAccount">未連結</small><small class="storage-info" id="onedriveStorageInfo" aria-live="polite" hidden></small></span><i id="onedriveStatus"></i></button>
         </nav>
         <div class="top-actions">
-          <span class="connection"><i id="connectionDot"></i><span id="connectionLabel">檢查連線</span></span>
-          <button class="quiet-button" id="disconnectButton" type="button" hidden>中斷目前帳戶</button>
           <button class="button button-outline" id="connectButton" type="button">連結 Google Drive</button>
           <select class="button button-outline upload-provider-select" id="uploadProviderSelect" aria-label="上傳至雲端" hidden></select>
           <button class="button button-primary" id="uploadButton" type="button" disabled>＋ 上傳檔案</button>
+          <button class="icon-button disconnect-button" id="disconnectButton" type="button" aria-label="中斷目前帳戶" title="中斷目前帳戶" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3m8-7h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8"/></svg>
+          </button>
           <input id="filePicker" type="file" multiple hidden>
         </div>
       </header>
@@ -42,8 +46,10 @@
             <button class="button button-outline" id="clearSelectionButton" type="button" disabled>全不選</button>
             <button class="button button-outline" id="downloadSelectedButton" type="button" disabled>下載所選</button>
             <button class="button button-outline" id="newFolderButton" type="button" disabled>＋ 新資料夾</button>
-            <button class="icon-button" id="backButton" type="button" aria-label="返回上一頁" title="返回上一頁" disabled>←</button>
-            <button class="icon-button" id="refreshButton" type="button" aria-label="重新整理" title="重新整理">↻</button>
+            <div class="navigation-actions">
+              <button class="icon-button" id="backButton" type="button" aria-label="返回上一頁" title="返回上一頁" disabled>←</button>
+              <button class="icon-button" id="refreshButton" type="button" aria-label="重新整理" title="重新整理">↻</button>
+            </div>
           </div>
           <p id="fileSummary" hidden></p>
         </div>
@@ -123,11 +129,11 @@
     <div class="upload-limit-box" id="downloadOptionsHelp"></div>
     <label class="upload-option">
       <input id="downloadIndividualOption" type="radio" name="downloadMode" value="individual" checked>
-      <span>個別下載檔案（瀏覽器可能會詢問是否允許多個下載）</span>
+      <span>個別下載所選檔案（資料夾不會納入）</span>
     </label>
     <label class="upload-option">
       <input id="downloadZipOption" type="radio" name="downloadMode" value="zip">
-      <span>打包成單一 ZIP 後下載</span>
+      <span>將所選檔案及資料夾打包成單一 ZIP 後下載</span>
     </label>
     <div class="download-progress" id="downloadProgress" hidden>
       <span id="downloadProgressText"></span>
