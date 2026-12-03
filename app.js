@@ -312,7 +312,7 @@
       return;
     }
     try {
-      const params = new URLSearchParams({ accountId: account.id, action: "storage" });
+      const params = cloudQueryParams(account.id, { action: "storage" });
       const data = await callApi("/api/cloud?" + params.toString());
       const values = [data && data.total, data && data.used, data && data.remaining];
       if (!data || values.some((value) => value !== null &&
@@ -484,8 +484,37 @@
     if (loading) ui.panel.hidden = true;
   }
 
+  function resolveAccountMeta(accountId) {
+    const account = findAccount(accountId);
+    if (account) {
+      return { accountId: account.id, provider: account.provider };
+    }
+    // Fallback for composite ids like "google:email@x.com"
+    const raw = String(accountId || "");
+    if (raw.startsWith("google:") || raw === "google") {
+      return { accountId: raw, provider: "google" };
+    }
+    if (raw.startsWith("onedrive:") || raw === "onedrive") {
+      return { accountId: raw, provider: "onedrive" };
+    }
+    return { accountId: raw, provider: "" };
+  }
+
+  function cloudQueryParams(accountId, extra = {}) {
+    const meta = resolveAccountMeta(accountId);
+    const params = new URLSearchParams();
+    // Send both for compatibility: new backends use accountId; current backend still requires provider.
+    if (meta.accountId) params.set("accountId", meta.accountId);
+    if (meta.provider) params.set("provider", meta.provider);
+    for (const [key, value] of Object.entries(extra)) {
+      if (value === undefined || value === null || value === "") continue;
+      params.set(key, value);
+    }
+    return params;
+  }
+
   function apiListUrl(accountId, folderId, query, pageToken) {
-    const params = new URLSearchParams({ accountId, action: "list", folderId });
+    const params = cloudQueryParams(accountId, { action: "list", folderId });
     if (query) params.set("q", query);
     if (pageToken) params.set("pageToken", pageToken);
     return "/api/cloud?" + params.toString();
@@ -844,7 +873,7 @@
   }
 
   function cloudUrl(accountId, action, id) {
-    return "/api/cloud?" + new URLSearchParams({ accountId, action, id }).toString();
+    return "/api/cloud?" + cloudQueryParams(accountId, { action, id }).toString();
   }
 
   function setDownloadProgress(message, percent) {
@@ -1172,7 +1201,8 @@
     if (!accountId || accountId === "all") {
       throw new Error("請先選擇要操作的雲端帳戶。");
     }
-    const data = await callApi("/api/cloud?accountId=" + encodeURIComponent(accountId) + "&action=" + encodeURIComponent(action), {
+    const params = cloudQueryParams(accountId, { action });
+    const data = await callApi("/api/cloud?" + params.toString(), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload)
