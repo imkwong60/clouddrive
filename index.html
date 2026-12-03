@@ -16,19 +16,19 @@
   <div class="app">
     <main class="main">
       <header class="topbar">
+        <h1 class="sr-only" id="providerTitle">Google Drive</h1>
         <div class="topbar-first-row">
           <a class="brand" href="./"><img class="brand-logo" src="./icon.svg" alt=""><strong>雲盤本本</strong></a>
-        </div>
-        <h1 class="sr-only" id="providerTitle">Google Drive</h1>
-        <nav class="provider-list" aria-label="雲端帳戶">
-          <button class="provider-button all-button" data-provider="all" type="button"><span class="provider-mark all-mark">☁</span><span class="provider-details"><strong>所有雲端</strong><small>統一檢視與搜尋</small></span></button>
-          <button class="provider-button active" data-provider="google" type="button"><span class="provider-mark google-mark">G</span><span class="provider-details"><strong>Google Drive</strong><small id="googleAccount">未連結</small><small class="storage-info" id="googleStorageInfo" aria-live="polite" hidden></small></span></button>
-          <button class="provider-button" data-provider="onedrive" type="button"><span class="provider-mark ms-mark">◩</span><span class="provider-details"><strong>OneDrive</strong><small id="onedriveAccount">未連結</small><small class="storage-info" id="onedriveStorageInfo" aria-live="polite" hidden></small></span></button>
-        </nav>
-        <div class="top-actions">
-          <select class="button button-outline upload-provider-select" id="uploadProviderSelect" aria-label="上傳至雲端" hidden></select>
-          <button class="button button-primary" id="uploadButton" type="button" disabled>＋ 上傳檔案</button>
-          <input id="filePicker" type="file" multiple hidden>
+          <nav class="provider-list" aria-label="雲端帳戶">
+            <button class="provider-button all-button" data-provider="all" type="button"><span class="provider-mark all-mark">☁</span><span class="provider-details"><strong>所有雲端</strong><small>統一檢視與搜尋</small></span></button>
+            <button class="provider-button active" data-provider="google" type="button"><span class="provider-mark google-mark">G</span><span class="provider-details"><strong>Google Drive</strong><small id="googleAccount">未連結</small><small class="storage-info" id="googleStorageInfo" aria-live="polite" hidden></small></span></button>
+            <button class="provider-button" data-provider="onedrive" type="button"><span class="provider-mark ms-mark">◩</span><span class="provider-details"><strong>OneDrive</strong><small id="onedriveAccount">未連結</small><small class="storage-info" id="onedriveStorageInfo" aria-live="polite" hidden></small></span></button>
+          </nav>
+          <div class="top-actions">
+            <select class="button button-outline upload-provider-select" id="uploadProviderSelect" aria-label="上傳至雲端" hidden></select>
+            <button class="button button-primary" id="uploadButton" type="button" disabled>＋ 上傳檔案</button>
+            <input id="filePicker" type="file" multiple hidden>
+          </div>
         </div>
       </header>
       <section class="workspace">
