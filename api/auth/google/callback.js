@@ -3,6 +3,7 @@
 const {
   appUrl,
   clearCookie,
+  googleAccounts,
   postForm,
   providerConfig,
   readCookie,
@@ -37,14 +38,22 @@ module.exports = async function handler(req, res) {
     });
     if (!profileResponse.ok) throw new Error("Could not read the Google account profile.");
     const profile = await profileResponse.json();
+    if (!profile.sub) throw new Error("Google did not return an account ID.");
+    if (flow.accountId && flow.accountId !== profile.sub) {
+      throw new Error("The selected Google account did not match the account being reauthorized.");
+    }
     const session = readSession(req);
-    session.providers.google = {
-      refreshToken: tokens.refresh_token || (session.providers.google && session.providers.google.refreshToken),
+    const accounts = googleAccounts(session);
+    const existing = accounts[profile.sub];
+    accounts[profile.sub] = {
+      refreshToken: tokens.refresh_token || (existing && existing.refreshToken),
       account: { id: profile.sub, name: profile.name || profile.email, email: profile.email || "" }
     };
-    if (!session.providers.google.refreshToken) {
+    if (!accounts[profile.sub].refreshToken) {
       throw new Error("Google did not issue a refresh token. Remove this app from Google Account access and connect again.");
     }
+    session.googleAccounts = accounts;
+    delete session.providers.google;
     writeSession(res, session);
     res.writeHead(302, { Location: "/", "Cache-Control": "no-store" });
     res.end();
