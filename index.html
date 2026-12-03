@@ -17,22 +17,15 @@
     <main class="main">
       <header class="topbar">
         <div class="topbar-first-row">
-          <div class="brand-line">
-            <a class="brand" href="./"><img class="brand-logo" src="./icon.svg" alt=""><strong>雲盤本本</strong></a>
-            <span class="connection"><i id="connectionDot"></i><span id="connectionLabel">檢查連線</span></span>
-          </div>
-          <button class="icon-button disconnect-button" id="disconnectButton" type="button" aria-label="中斷目前帳戶" title="中斷目前帳戶" hidden>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3m8-7h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8"/></svg>
-          </button>
+          <a class="brand" href="./"><img class="brand-logo" src="./icon.svg" alt=""><strong>雲盤本本</strong></a>
         </div>
         <h1 class="sr-only" id="providerTitle">Google Drive</h1>
         <nav class="provider-list" aria-label="雲端帳戶">
           <button class="provider-button all-button" data-provider="all" type="button"><span class="provider-mark all-mark">☁</span><span class="provider-details"><strong>所有雲端</strong><small>統一檢視與搜尋</small></span></button>
-          <button class="provider-button active" data-provider="google" type="button"><span class="provider-mark google-mark">G</span><span class="provider-details"><strong>Google Drive</strong><small id="googleAccount">未連結</small><small class="storage-info" id="googleStorageInfo" aria-live="polite" hidden></small></span><i id="googleStatus"></i></button>
-          <button class="provider-button" data-provider="onedrive" type="button"><span class="provider-mark ms-mark">◩</span><span class="provider-details"><strong>OneDrive</strong><small id="onedriveAccount">未連結</small><small class="storage-info" id="onedriveStorageInfo" aria-live="polite" hidden></small></span><i id="onedriveStatus"></i></button>
+          <button class="provider-button active" data-provider="google" type="button"><span class="provider-mark google-mark">G</span><span class="provider-details"><strong>Google Drive</strong><small id="googleAccount">未連結</small><small class="storage-info" id="googleStorageInfo" aria-live="polite" hidden></small></span></button>
+          <button class="provider-button" data-provider="onedrive" type="button"><span class="provider-mark ms-mark">◩</span><span class="provider-details"><strong>OneDrive</strong><small id="onedriveAccount">未連結</small><small class="storage-info" id="onedriveStorageInfo" aria-live="polite" hidden></small></span></button>
         </nav>
         <div class="top-actions">
-          <button class="button button-outline" id="connectButton" type="button">連結 Google Drive</button>
           <select class="button button-outline upload-provider-select" id="uploadProviderSelect" aria-label="上傳至雲端" hidden></select>
           <button class="button button-primary" id="uploadButton" type="button" disabled>＋ 上傳檔案</button>
           <input id="filePicker" type="file" multiple hidden>
