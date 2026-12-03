@@ -14,12 +14,12 @@ button { cursor: pointer; }
 .app { min-height: 100vh; }
 .main { width: 100%; max-width: 1600px; min-width: 0; margin: 0 auto; padding: 28px clamp(20px, 4vw, 58px) 20px; }
 .topbar { display: flex; flex-direction: column; align-items: stretch; gap: 12px; margin-bottom: 24px; }
-.topbar-first-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.topbar-first-row { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; align-items: center; gap: 16px; }
 .brand { display: flex; flex: 0 0 auto; align-items: center; gap: 12px; color: inherit; text-decoration: none; }
 .brand-logo { flex: 0 0 40px; width: 40px; height: 40px; border-radius: 13px; }
 .brand strong, .provider-button strong, .provider-button small { display: block; }
 .brand strong { font-size: 17px; white-space: nowrap; }
-.provider-list { display: grid; flex: 1 1 440px; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; width: min(760px, 100%); max-width: 760px; min-width: 0; margin-left: auto; }
+.provider-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; width: min(880px, 100%); max-width: 880px; min-width: 0; margin-left: auto; }
 .all-button { grid-column: auto; }
 .all-mark { color: #496bea; background: #eaf0ff; }
 .provider-button { display: flex; gap: 9px; align-items: center; min-width: 0; border: 1px solid #e5e9f1; border-radius: 11px; padding: 8px 10px; color: inherit; background: #fff; text-align: left; }
@@ -143,8 +143,8 @@ dialog#downloadOptionsDialog { overflow: auto; }
 
 @media (max-width: 900px) {
   .main { padding: 24px 20px; }
-  .topbar-first-row { flex-wrap: wrap; }
-  .provider-list { flex: 1 1 440px; }
+  .topbar-first-row { display: flex; flex-wrap: wrap; }
+  .provider-list { flex: 1 1 440px; width: auto; }
   .top-actions { margin-left: auto; }
   .row-actions button, .row-actions a { padding-inline: 3px; }
 }
