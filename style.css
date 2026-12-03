@@ -22,10 +22,8 @@ button { cursor: pointer; }
 .provider-list { display: flex; flex-direction: column; gap: 8px; width: min(1100px, 100%); max-width: 1100px; min-width: 0; margin-left: auto; }
 .provider-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; width: 100%; }
 .connected-accounts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 8px; }
-.connected-account { position: relative; min-width: 0; }
-.connected-account .provider-button { padding-right: 38px; }
-.unlink-account-button { position: absolute; top: 50%; right: 7px; display: grid; width: 25px; height: 25px; transform: translateY(-50%); place-items: center; border: 0; border-radius: 7px; color: #78859a; background: transparent; font-size: 19px; line-height: 1; }
-.unlink-account-button:hover, .unlink-account-button:focus-visible { color: #a63e48; background: #fff0f1; }
+.connected-account { min-width: 0; }
+.connected-account .provider-button { width: 100%; touch-action: pan-y; }
 .provider-list .provider-button { width: 100%; max-width: none; }
 .provider-actions .provider-button { min-height: 54px; }
 .provider-list .add-account-button { border-style: dashed; opacity: 0.92; }
@@ -48,6 +46,8 @@ button { cursor: pointer; }
 .button:disabled { cursor: not-allowed; opacity: .48; }
 .button-primary { color: #fff; background: #496bea; box-shadow: 0 5px 13px #496bea2b; }
 .button-primary:hover:not(:disabled) { background: #385bd5; }
+.button-danger { color: #fff; background: #b94b55; }
+.button-danger:hover:not(:disabled) { background: #9f3943; }
 .button-outline { border-color: #dfe4ed; color: #43516a; background: #fff; }
 .button-outline:hover:not(:disabled) { border-color: #aebbe2; background: #f9faff; }
 .workspace { border: 1px solid #e7ebf2; border-radius: 14px; background: #fff; box-shadow: 0 8px 30px #22365508; }
