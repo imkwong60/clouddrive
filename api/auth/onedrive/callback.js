@@ -3,6 +3,7 @@
 const {
   appUrl,
   clearCookie,
+  onedriveAccounts,
   postForm,
   providerConfig,
   readCookie,
@@ -38,16 +39,24 @@ module.exports = async function handler(req, res) {
     });
     if (!profileResponse.ok) throw new Error("Could not read the Microsoft account profile.");
     const profile = await profileResponse.json();
+    if (!profile.id) throw new Error("Microsoft did not return an account ID.");
+    if (flow.accountId && flow.accountId !== profile.id) {
+      throw new Error("The selected Microsoft account did not match the account being reauthorized.");
+    }
     const session = readSession(req);
-    session.providers.onedrive = {
-      refreshToken: tokens.refresh_token || (session.providers.onedrive && session.providers.onedrive.refreshToken),
+    const accounts = onedriveAccounts(session);
+    const existing = accounts[profile.id];
+    accounts[profile.id] = {
+      refreshToken: tokens.refresh_token || (existing && existing.refreshToken),
       account: {
         id: profile.id,
         name: profile.displayName || profile.userPrincipalName,
         email: profile.mail || profile.userPrincipalName || ""
       }
     };
-    if (!session.providers.onedrive.refreshToken) throw new Error("Microsoft did not issue a refresh token. Check that offline_access is allowed.");
+    if (!accounts[profile.id].refreshToken) throw new Error("Microsoft did not issue a refresh token. Check that offline_access is allowed.");
+    session.onedriveAccounts = accounts;
+    delete session.providers.onedrive;
     writeSession(res, session);
     res.writeHead(302, { Location: "/", "Cache-Control": "no-store" });
     res.end();
