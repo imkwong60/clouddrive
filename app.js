@@ -245,14 +245,19 @@
     return providerLabel(account.provider) + " · " + accountDisplayName(account);
   }
 
+  // Use a delimiter that cannot appear in account/file IDs (":" can appear in
+  // synthetic ids like "google:user@example.com", which broke parseSelectionKey).
+  const SELECTION_SEP = "\u001f";
+
   function selectionKey(accountId, fileId) {
-    return accountId + ":" + fileId;
+    return String(accountId || "") + SELECTION_SEP + String(fileId || "");
   }
 
   function parseSelectionKey(key) {
-    const separator = String(key || "").indexOf(":");
+    const raw = String(key || "");
+    const separator = raw.indexOf(SELECTION_SEP);
     if (separator < 0) return { accountId: "", id: "" };
-    return { accountId: key.slice(0, separator), id: key.slice(separator + 1) };
+    return { accountId: raw.slice(0, separator), id: raw.slice(separator + 1) };
   }
 
   function normalizeProviders(raw) {
@@ -381,6 +386,8 @@
   }
 
   function suppressLongPressClick(pointerId) {
+    // Keep suppression active long enough for the synthetic click that follows
+    // pointerup; do not clear early on pointerup (that raced the click event).
     suppressAccountClick = true;
     suppressAccountPointerId = pointerId;
     window.setTimeout(() => {
@@ -676,6 +683,14 @@
       state.nextPageToken = nextTokens;
       state.items = options.more ? state.items.concat(incoming) : incoming;
       state.items.sort(compareItems);
+      // Drop selection entries that are no longer in the loaded list (deleted /
+      // renamed elsewhere, or different folder/search).
+      if (!options.more) {
+        const valid = new Set(state.items.map((item) => selectionKey(item.accountId, item.id)));
+        for (const key of state.selected.keys()) {
+          if (!valid.has(key)) state.selected.delete(key);
+        }
+      }
       try {
         await saveSnapshot(view.viewAccountId, view.folderId, view.search, state.items);
       } catch (error) {
@@ -716,6 +731,10 @@
         if (cached) {
           state.items = cached.items;
           state.nextPageToken = {};
+          const valid = new Set(state.items.map((item) => selectionKey(item.accountId, item.id)));
+          for (const key of state.selected.keys()) {
+            if (!valid.has(key)) state.selected.delete(key);
+          }
           renderItems();
           ui.summary.textContent = "離線快取 · " + state.items.length + " 項";
           ui.summary.hidden = false;
@@ -1007,7 +1026,7 @@
   async function collectFolderDownloadEntries(folder, entries) {
     const rootName = String(folder.name || "資料夾");
     const queue = [{ id: folder.id, accountId: folder.accountId, path: rootName }];
-    const visitedFolders = new Set([folder.accountId + ":" + folder.id]);
+    const visitedFolders = new Set([selectionKey(folder.accountId, folder.id)]);
     let visitedItems = 0;
     entries.push({ isDirectory: true, name: rootName, zipName: rootName + "/" });
     if (entries.length > ZIP_MAX_ENTRIES) {
@@ -1027,7 +1046,7 @@
           }
           const itemName = String(item.name || (item.isFolder ? "未命名資料夾" : "未命名檔案"));
           if (item.isFolder) {
-            const key = item.accountId + ":" + item.id;
+            const key = selectionKey(item.accountId, item.id);
             if (visitedFolders.has(key)) continue;
             visitedFolders.add(key);
             const path = current.path + "/" + itemName;
@@ -2294,14 +2313,11 @@
         window.clearTimeout(accountPress.timer);
         accountPress = null;
       }
-      if (suppressAccountPointerId === event.pointerId) {
-        window.setTimeout(() => {
-          if (suppressAccountPointerId === event.pointerId) {
-            suppressAccountClick = false;
-            suppressAccountPointerId = null;
-          }
-        }, 0);
-      }
+      // Intentionally do not clear suppressAccountClick here. Clearing on
+      // pointerup (even with setTimeout 0) races the subsequent click event
+      // in some browsers, so a long-press that opens account actions would
+      // also switch the active account. Suppression expires after 1000ms or
+      // is consumed once by the provider-list click handler.
     });
   }
   ui.providerList.addEventListener("contextmenu", (event) => {
