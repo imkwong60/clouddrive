@@ -17,9 +17,9 @@
   const ACCOUNTS_KEY = "cloud-manager.accounts";
   const FILE_CATEGORIES = ["資料夾", "圖片", "影片", "ZIP", "RAR", "7Z", "壓縮檔", "PDF", "文件", "試算表", "簡報", "音訊", "其他"];
   const state = {
-    provider: "all",
-    uploadProvider: "",
-    providers: {},
+    viewAccountId: "all",
+    uploadAccountId: "",
+    providers: [],
     folderId: "root",
     folderName: "",
     breadcrumbs: [],
@@ -33,7 +33,7 @@
     downloading: false,
     pendingUpload: null,
     pendingDownload: null,
-    storage: { google: null, onedrive: null }
+    storage: {}
   };
   const $ = (selector) => document.querySelector(selector);
   const ui = {
@@ -77,10 +77,7 @@
     loadMore: $("#loadMoreButton"),
     back: $("#backButton"),
     title: $("#providerTitle"),
-    storageInfo: {
-      google: $("#googleStorageInfo"),
-      onedrive: $("#onedriveStorageInfo")
-    },
+    providerList: $("#providerList"),
     toast: $("#toastRegion"),
     preview: $("#previewDialog"),
     previewName: $("#previewName"),
@@ -218,12 +215,70 @@
     ui.notice.hidden = false;
   }
 
-  function connectedProviders() {
-    return ["google", "onedrive"].filter((provider) => state.providers[provider]);
+  function connectedAccounts() {
+    return Array.isArray(state.providers) ? state.providers.filter((account) => account && account.id) : [];
+  }
+
+  function findAccount(accountId) {
+    return connectedAccounts().find((account) => account.id === accountId) || null;
   }
 
   function providerLabel(provider) {
-    return provider === "google" ? "Google Drive" : "OneDrive";
+    return provider === "google" ? "Google Drive" : provider === "onedrive" ? "OneDrive" : String(provider || "");
+  }
+
+  function accountDisplayName(account) {
+    if (!account) return "";
+    return account.email || account.name || account.id || "已連結";
+  }
+
+  function accountButtonLabel(account) {
+    return providerLabel(account.provider) + " · " + accountDisplayName(account);
+  }
+
+  function selectionKey(accountId, fileId) {
+    return accountId + ":" + fileId;
+  }
+
+  function parseSelectionKey(key) {
+    const separator = String(key || "").indexOf(":");
+    if (separator < 0) return { accountId: "", id: "" };
+    return { accountId: key.slice(0, separator), id: key.slice(separator + 1) };
+  }
+
+  function normalizeProviders(raw) {
+    if (Array.isArray(raw)) {
+      return raw
+        .filter((account) => account && (account.id || account.email || account.provider))
+        .map((account, index) => {
+          const provider = account.provider === "onedrive" ? "onedrive" : "google";
+          const email = account.email || account.name || "";
+          const id = String(account.id || (provider + ":" + (email || index)));
+          return {
+            id,
+            provider,
+            email: account.email || "",
+            name: account.name || account.email || ""
+          };
+        });
+    }
+    // Backward compatibility: old object shape { google: {...}, onedrive: {...} }
+    if (raw && typeof raw === "object") {
+      const list = [];
+      for (const provider of ["google", "onedrive"]) {
+        const account = raw[provider];
+        if (!account) continue;
+        const email = account.email || account.name || "";
+        list.push({
+          id: String(account.id || (provider + ":" + (email || provider))),
+          provider,
+          email: account.email || "",
+          name: account.name || account.email || ""
+        });
+      }
+      return list;
+    }
+    return [];
   }
 
   function formatCapacity(value) {
@@ -232,94 +287,188 @@
     return formatSize(value);
   }
 
-  function renderStorageInfo(provider) {
-    const node = ui.storageInfo[provider];
-    const storage = state.storage[provider];
-    if (!state.providers[provider]) {
-      node.hidden = true;
-      node.textContent = "";
-      node.title = "";
-      return;
-    }
-    node.hidden = false;
+  function renderAccountStorage(account, storageNode) {
+    if (!storageNode) return;
+    const storage = state.storage[account.id];
     if (!storage) {
-      node.textContent = navigator.onLine ? "讀取容量中…" : "離線，容量未更新";
-      node.title = "";
+      storageNode.textContent = navigator.onLine ? "讀取容量中…" : "離線，容量未更新";
+      storageNode.title = "";
+      storageNode.hidden = false;
       return;
     }
-    node.textContent = storage.total === null || storage.remaining === null
+    storageNode.hidden = false;
+    storageNode.textContent = storage.total === null || storage.remaining === null
       ? "容量資訊未完整提供"
       : "剩餘 " + formatCapacity(storage.remaining) + " / " + formatCapacity(storage.total);
-    node.title = "總容量 " + formatCapacity(storage.total) +
+    storageNode.title = "總容量 " + formatCapacity(storage.total) +
       " · 已用 " + formatCapacity(storage.used) +
       " · 剩餘 " + formatCapacity(storage.remaining);
   }
 
-  async function loadStorageInfo(provider) {
-    if (!state.providers[provider]) return;
-    const node = ui.storageInfo[provider];
-    node.hidden = false;
-    node.textContent = navigator.onLine ? "讀取容量中…" : "離線，容量未更新";
-    node.title = "";
-    if (!navigator.onLine) return;
+  async function loadStorageInfo(account) {
+    if (!account || !findAccount(account.id)) return;
+    if (!navigator.onLine) {
+      state.storage[account.id] = state.storage[account.id] || null;
+      return;
+    }
     try {
-      const params = new URLSearchParams({ provider, action: "storage" });
+      const params = new URLSearchParams({ accountId: account.id, action: "storage" });
       const data = await callApi("/api/cloud?" + params.toString());
       const values = [data && data.total, data && data.used, data && data.remaining];
       if (!data || values.some((value) => value !== null &&
           (typeof value !== "number" || !Number.isFinite(value) || value < 0))) {
         throw new Error("容量資訊格式不正確。");
       }
-      if (!state.providers[provider]) return;
-      state.storage[provider] = {
+      if (!findAccount(account.id)) return;
+      state.storage[account.id] = {
         total: data.total,
         used: data.used,
         remaining: data.remaining
       };
-      renderStorageInfo(provider);
     } catch (error) {
-      if (!state.providers[provider]) return;
-      state.storage[provider] = null;
-      node.textContent = "容量資訊暫不可用";
-      node.title = error.message;
+      if (!findAccount(account.id)) return;
+      state.storage[account.id] = null;
+      console.warn("Storage info unavailable for", account.id, error);
     }
+    renderProviderList();
   }
 
   async function refreshStorageInfo() {
-    await Promise.all(connectedProviders().map(loadStorageInfo));
+    await Promise.all(connectedAccounts().map(loadStorageInfo));
+  }
+
+  function startAccountAuth(provider, options = {}) {
+    const params = new URLSearchParams();
+    if (options.accountId) params.set("accountId", options.accountId);
+    if (options.reauth) params.set("reauth", "1");
+    if (options.email) params.set("login_hint", options.email);
+    const query = params.toString();
+    window.location.assign("/api/auth/" + provider + "/start" + (query ? "?" + query : ""));
+  }
+
+  function linkNewAccount(provider) {
+    const existing = connectedAccounts().filter((account) => account.provider === provider);
+    if (existing.length) {
+      const emails = existing.map((account) => account.email || account.name || account.id).join("、");
+      const message = "你已連結 " + existing.length + " 個 " + providerLabel(provider) +
+        " 帳戶（" + emails + "）。\n\n繼續將新增另一個帳戶；若要用同一個 Email 重新授權，請在該帳戶按鈕上選擇重新授權。";
+      if (!window.confirm(message)) return;
+    }
+    startAccountAuth(provider);
+  }
+
+  function reauthorizeAccount(account) {
+    if (!account) return;
+    const label = account.email || account.name || account.id;
+    if (!window.confirm("帳戶「" + label + "」已經存在。是否重新授權此帳戶？")) return;
+    startAccountAuth(account.provider, { accountId: account.id, reauth: true, email: account.email || "" });
+  }
+
+  function removeAccountFromState(accountId) {
+    state.providers = connectedAccounts().filter((account) => account.id !== accountId);
+    delete state.storage[accountId];
+    for (const [key, selected] of state.selected) {
+      if (selected.accountId === accountId) state.selected.delete(key);
+    }
+    if (state.viewAccountId === accountId) {
+      state.viewAccountId = "all";
+      state.folderId = "root";
+      state.folderName = "";
+      state.breadcrumbs = [];
+    }
+    if (state.uploadAccountId === accountId) state.uploadAccountId = "";
+    try { localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(state.providers)); } catch (storageError) {
+      console.warn("Could not update cached cloud account labels:", storageError);
+    }
+  }
+
+  function renderProviderList() {
+    const accounts = connectedAccounts();
+    const list = ui.providerList;
+    if (!list) return;
+    list.replaceChildren();
+
+    const allButton = document.createElement("button");
+    allButton.type = "button";
+    allButton.className = "provider-button all-button" + (state.viewAccountId === "all" ? " active" : "");
+    allButton.dataset.accountId = "all";
+    allButton.innerHTML = '<span class="provider-mark all-mark">☁</span><span class="provider-details"><strong>所有雲端</strong><small>統一檢視與搜尋</small></span>';
+    list.append(allButton);
+
+    for (const account of accounts) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "provider-button" + (state.viewAccountId === account.id ? " active" : "");
+      button.dataset.accountId = account.id;
+      button.dataset.provider = account.provider;
+      const markClass = account.provider === "google" ? "google-mark" : "ms-mark";
+      const markText = account.provider === "google" ? "G" : "◩";
+      const storage = document.createElement("small");
+      storage.className = "storage-info";
+      storage.dataset.accountId = account.id;
+      storage.setAttribute("aria-live", "polite");
+      renderAccountStorage(account, storage);
+
+      const details = document.createElement("span");
+      details.className = "provider-details";
+      const strong = document.createElement("strong");
+      strong.textContent = providerLabel(account.provider);
+      const emailLine = document.createElement("small");
+      emailLine.textContent = accountDisplayName(account);
+      details.append(strong, emailLine, storage);
+
+      const mark = document.createElement("span");
+      mark.className = "provider-mark " + markClass;
+      mark.textContent = markText;
+
+      button.append(mark, details);
+      list.append(button);
+    }
+
+    const addGoogle = document.createElement("button");
+    addGoogle.type = "button";
+    addGoogle.className = "provider-button add-account-button";
+    addGoogle.dataset.action = "link";
+    addGoogle.dataset.provider = "google";
+    addGoogle.innerHTML = '<span class="provider-mark google-mark">＋</span><span class="provider-details"><strong>連結 Google</strong><small>新增帳戶</small></span>';
+    list.append(addGoogle);
+
+    const addOneDrive = document.createElement("button");
+    addOneDrive.type = "button";
+    addOneDrive.className = "provider-button add-account-button";
+    addOneDrive.dataset.action = "link";
+    addOneDrive.dataset.provider = "onedrive";
+    addOneDrive.innerHTML = '<span class="provider-mark ms-mark">＋</span><span class="provider-details"><strong>連結 OneDrive</strong><small>新增帳戶</small></span>';
+    list.append(addOneDrive);
   }
 
   function updateHeader() {
-    const current = state.provider === "all" ? "所有雲端" : providerLabel(state.provider);
-    const accounts = connectedProviders();
-    ui.title.textContent = current;
-    ui.upload.disabled = state.uploading || (state.provider === "all" ? accounts.length === 0 : !state.providers[state.provider]);
+    const accounts = connectedAccounts();
+    const currentAccount = state.viewAccountId === "all" ? null : findAccount(state.viewAccountId);
+    ui.title.textContent = currentAccount
+      ? accountButtonLabel(currentAccount)
+      : "所有雲端";
+    ui.upload.disabled = state.uploading || accounts.length === 0 || (state.viewAccountId !== "all" && !currentAccount);
     ui.refresh.disabled = state.uploading;
-    ui.uploadProvider.hidden = state.provider !== "all" || accounts.length === 0;
+    ui.uploadProvider.hidden = state.viewAccountId !== "all" || accounts.length === 0;
     if (ui.uploadProvider.hidden) {
-      state.uploadProvider = state.providers[state.provider] ? state.provider : "";
+      state.uploadAccountId = currentAccount ? currentAccount.id : (accounts[0] ? accounts[0].id : "");
     } else {
+      const optionIds = accounts.map((account) => account.id);
       const currentOptions = Array.from(ui.uploadProvider.options).map((option) => option.value);
-      if (currentOptions.join("|") !== accounts.join("|")) {
-        ui.uploadProvider.replaceChildren(...accounts.map((provider) => {
+      if (currentOptions.join("|") !== optionIds.join("|")) {
+        ui.uploadProvider.replaceChildren(...accounts.map((account) => {
           const option = document.createElement("option");
-          option.value = provider;
-          option.textContent = providerLabel(provider);
+          option.value = account.id;
+          option.textContent = accountButtonLabel(account);
           return option;
         }));
       }
-      if (!accounts.includes(state.uploadProvider)) state.uploadProvider = accounts[0];
-      ui.uploadProvider.value = state.uploadProvider;
+      if (!optionIds.includes(state.uploadAccountId)) state.uploadAccountId = optionIds[0] || "";
+      ui.uploadProvider.value = state.uploadAccountId;
     }
-    ui.newFolder.disabled = state.provider === "all" || !state.providers[state.provider];
-    document.querySelectorAll(".provider-button").forEach((button) => {
-      button.classList.toggle("active", button.dataset.provider === state.provider);
-    });
-    for (const provider of ["google", "onedrive"]) {
-      const account = state.providers[provider];
-      $("#" + provider + "Account").textContent = account ? (account.email || account.name || "已連結") : "未連結";
-      renderStorageInfo(provider);
-    }
+    ui.newFolder.disabled = state.viewAccountId === "all" || !currentAccount;
+    renderProviderList();
   }
 
   function showPanel(title, description) {
@@ -335,17 +484,22 @@
     if (loading) ui.panel.hidden = true;
   }
 
-  function apiListUrl(provider, folderId, query, pageToken) {
-    const params = new URLSearchParams({ provider, action: "list", folderId });
+  function apiListUrl(accountId, folderId, query, pageToken) {
+    const params = new URLSearchParams({ accountId, action: "list", folderId });
     if (query) params.set("q", query);
     if (pageToken) params.set("pageToken", pageToken);
     return "/api/cloud?" + params.toString();
   }
 
-  async function requestProviderList(provider, folderId, query, pageToken = "") {
-    const data = await callApi(apiListUrl(provider, folderId, query, pageToken));
+  async function requestAccountList(accountId, folderId, query, pageToken = "") {
+    const account = findAccount(accountId);
+    const data = await callApi(apiListUrl(accountId, folderId, query, pageToken));
     return {
-      items: data.items.map((item) => ({ ...item, provider })),
+      items: data.items.map((item) => ({
+        ...item,
+        accountId,
+        provider: account ? account.provider : item.provider
+      })),
       nextPageToken: data.nextPageToken
     };
   }
@@ -353,7 +507,7 @@
   async function loadFiles(options = {}) {
     const loadId = ++state.loadId;
     const view = {
-      provider: state.provider,
+      viewAccountId: state.viewAccountId,
       folderId: state.folderId,
       search: state.search
     };
@@ -364,77 +518,74 @@
       ui.rows.replaceChildren();
       ui.loadMore.hidden = true;
     }
-    if (state.provider !== "all" && !state.providers[state.provider]) {
+
+    const accounts = connectedAccounts();
+    if (view.viewAccountId !== "all" && !findAccount(view.viewAccountId)) {
       state.items = [];
       ui.rows.replaceChildren();
       setLoading(false);
       ui.summary.textContent = "連結帳戶即可開始";
       ui.summary.hidden = true;
       ui.resultCount.textContent = "—";
-      showPanel("尚未連結 " + providerLabel(state.provider), "點選上方的 " + providerLabel(state.provider) + " 卡片開始連結，並授權檔案存取。");
+      showPanel("尚未連結此帳戶", "點選上方「連結 Google」或「連結 OneDrive」開始連結，並授權檔案存取。");
       return;
     }
-    if (state.provider === "all" && connectedProviders().length === 0) {
+    if (view.viewAccountId === "all" && accounts.length === 0) {
       state.items = [];
       ui.rows.replaceChildren();
       setLoading(false);
       ui.summary.textContent = "連結帳戶即可開始";
       ui.summary.hidden = true;
       ui.resultCount.textContent = "—";
-      showPanel("先連結一個雲端帳戶", "點選上方未連結的雲端卡片開始連結，登入後即可在同一個介面瀏覽檔案。");
+      showPanel("先連結一個雲端帳戶", "點選上方「連結 Google」或「連結 OneDrive」開始連結，登入後即可在同一個介面瀏覽檔案。");
       return;
     }
 
     if (firstPage) setLoading(true);
     setNotice("");
     try {
-      const providers = view.provider === "all" ? connectedProviders() : [view.provider];
-      const requestedProviders = options.more
-        ? providers.filter((provider) => state.nextPageToken && state.nextPageToken[provider])
-        : providers;
-      const results = await Promise.all(requestedProviders.map(async (provider) => {
+      const targetAccounts = view.viewAccountId === "all"
+        ? accounts
+        : [findAccount(view.viewAccountId)].filter(Boolean);
+      const requestedAccounts = options.more
+        ? targetAccounts.filter((account) => state.nextPageToken && state.nextPageToken[account.id])
+        : targetAccounts;
+      const results = await Promise.all(requestedAccounts.map(async (account) => {
         try {
           return {
-            provider,
-            page: await requestProviderList(
-              provider,
+            account,
+            page: await requestAccountList(
+              account.id,
               view.folderId,
               view.search,
-              options.more ? state.nextPageToken[provider] : ""
+              options.more ? state.nextPageToken[account.id] : ""
             )
           };
         } catch (error) {
-          error.provider = provider;
-          return { provider, error };
+          error.accountId = account.id;
+          error.provider = account.provider;
+          return { account, error };
         }
       }));
       if (loadId !== state.loadId) return;
       const failed = results.filter((result) => result.error);
-      const expiredProviders = failed.filter((result) => result.error.statusCode === 401).map((result) => result.provider);
-      if (expiredProviders.length) {
-        expiredProviders.forEach((provider) => {
-          delete state.providers[provider];
-          for (const [key, selected] of state.selected) {
-            if (selected.provider === provider) state.selected.delete(key);
-          }
-        });
+      const expiredAccounts = failed.filter((result) => result.error.statusCode === 401).map((result) => result.account);
+      if (expiredAccounts.length) {
+        expiredAccounts.forEach((account) => removeAccountFromState(account.id));
         updateHeader();
         updateSelection();
-        try { localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(state.providers)); } catch (storageError) {
-          console.warn("Could not update cached cloud account labels:", storageError);
-        }
       }
       const successful = results.filter((result) => result.page);
       if (!successful.length && failed.length) throw failed[0].error;
       const pages = successful.map((result) => result.page);
       const incoming = pages.flatMap((page) => page.items);
       const nextTokens = options.more ? { ...state.nextPageToken } : {};
-      successful.forEach((result) => { nextTokens[result.provider] = result.page.nextPageToken; });
+      successful.forEach((result) => { nextTokens[result.account.id] = result.page.nextPageToken; });
       state.nextPageToken = nextTokens;
       state.items = options.more ? state.items.concat(incoming) : incoming;
       state.items.sort(compareItems);
       try {
-        await saveSnapshot(view.provider, view.folderId, view.search, state.items);
+        await saveSnapshot(view.viewAccountId, view.folderId, view.search, state.items);
       } catch (error) {
         console.error("Could not save an offline file snapshot:", error);
         setNotice("檔案已載入，但無法儲存離線快取：" + error.message, "error");
@@ -449,7 +600,10 @@
       if (!state.items.length) showPanel(state.search ? "找不到符合的檔案" : "這裡目前是空的", state.search ? "試試其他關鍵字。" : "你可以上傳檔案或建立資料夾。");
       else ui.panel.hidden = true;
       if (failed.length) {
-        setNotice("部分雲端暫時無法載入：" + failed.map((result) => providerLabel(result.provider) + "（" + result.error.message + "）").join("；"), "error");
+        setNotice("部分雲端暫時無法載入：" + failed.map((result) => {
+          const label = accountButtonLabel(result.account);
+          return label + "（" + result.error.message + "）";
+        }).join("；"), "error");
       }
       if (!navigator.onLine) setNotice("離線檢視：顯示上次成功載入的檔案清單。", "offline");
     } catch (error) {
@@ -461,7 +615,7 @@
       if (!navigator.onLine || error instanceof TypeError) {
         let cached;
         try {
-          cached = await getSnapshot(view.provider, view.folderId, view.search);
+          cached = await getSnapshot(view.viewAccountId, view.folderId, view.search);
         } catch (cacheError) {
           console.error("Could not read the offline file snapshot:", cacheError);
           setNotice("無法讀取離線快取：" + cacheError.message, "error");
@@ -487,16 +641,10 @@
       } else {
         state.items = [];
         ui.rows.replaceChildren();
-        if (error.statusCode === 401 && error.provider) {
-          delete state.providers[error.provider];
-          for (const [key, selected] of state.selected) {
-            if (selected.provider === error.provider) state.selected.delete(key);
-          }
+        if (error.statusCode === 401 && error.accountId) {
+          removeAccountFromState(error.accountId);
           updateHeader();
           updateSelection();
-          try { localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(state.providers)); } catch (storageError) {
-            console.warn("Could not update cached cloud account labels:", storageError);
-          }
         }
         setNotice(error.message, "error");
         showPanel("載入失敗", error.message);
@@ -564,11 +712,13 @@
     ui.rows.replaceChildren();
     for (const item of state.items) {
       const category = fileCategory(item);
+      const account = findAccount(item.accountId) || { id: item.accountId, provider: item.provider, email: "" };
       const row = document.createElement("tr");
       row.dataset.id = item.id;
-      row.dataset.provider = item.provider;
+      row.dataset.accountId = item.accountId;
+      row.dataset.provider = account.provider || item.provider || "";
       if (item.isFolder) row.className = "folder-row";
-      const key = item.provider + ":" + item.id;
+      const key = selectionKey(item.accountId, item.id);
       const checkCell = document.createElement("td");
       checkCell.className = "check-cell";
       const checkbox = document.createElement("input");
@@ -584,7 +734,8 @@
       nameWrap.className = "file-name";
       const nameButton = makeButton(item.name, item.isFolder ? "open" : "preview");
       nameButton.dataset.id = item.id;
-      nameButton.dataset.provider = item.provider;
+      nameButton.dataset.accountId = item.accountId;
+      nameButton.dataset.provider = account.provider || item.provider || "";
       nameButton.title = item.name;
       nameWrap.append(nameButton);
       nameCell.append(nameWrap);
@@ -603,7 +754,9 @@
       cloudCell.dataset.label = "雲端";
       const tag = document.createElement("span");
       tag.className = "provider-tag";
-      tag.textContent = providerLabel(item.provider);
+      tag.textContent = account.email
+        ? providerLabel(account.provider) + " · " + account.email
+        : providerLabel(account.provider || item.provider);
       cloudCell.append(tag);
 
       const dateCell = document.createElement("td");
@@ -622,16 +775,20 @@
       if (!item.isFolder) {
         const download = makeButton("下載", "download");
         download.dataset.id = item.id;
-        download.dataset.provider = item.provider;
+        download.dataset.accountId = item.accountId;
+        download.dataset.provider = account.provider || item.provider || "";
         actions.append(download);
       }
       const rename = makeButton("重新命名", "rename");
       const remove = makeButton("刪除", "delete");
       const share = makeButton("分享", "share");
       rename.dataset.id = item.id;
+      rename.dataset.accountId = item.accountId;
       remove.dataset.id = item.id;
+      remove.dataset.accountId = item.accountId;
       share.dataset.id = item.id;
-      share.dataset.provider = item.provider;
+      share.dataset.accountId = item.accountId;
+      share.dataset.provider = account.provider || item.provider || "";
       actions.append(rename, remove, share);
       actionCell.append(actions);
 
@@ -647,7 +804,8 @@
         if (category === "圖片") {
           const previewButton = makeButton("", "preview", "preview-thumbnail");
           previewButton.dataset.id = item.id;
-          previewButton.dataset.provider = item.provider;
+          previewButton.dataset.accountId = item.accountId;
+          previewButton.dataset.provider = account.provider || item.provider || "";
           previewButton.setAttribute("aria-label", "預覽 " + item.name);
           previewButton.append(thumbnail);
           previewCell.append(previewButton);
@@ -685,8 +843,8 @@
     });
   }
 
-  function cloudUrl(provider, action, id) {
-    return "/api/cloud?" + new URLSearchParams({ provider, action, id }).toString();
+  function cloudUrl(accountId, action, id) {
+    return "/api/cloud?" + new URLSearchParams({ accountId, action, id }).toString();
   }
 
   function setDownloadProgress(message, percent) {
@@ -706,7 +864,7 @@
     }
     for (const entry of entries) {
       const link = document.createElement("a");
-      link.href = cloudUrl(entry.provider, "download", entry.id);
+      link.href = cloudUrl(entry.accountId, "download", entry.id);
       link.hidden = true;
       document.body.append(link);
       link.click();
@@ -718,7 +876,7 @@
   }
 
   async function fetchDownloadFile(entry, downloadedBytes, onProgress) {
-    const response = await fetch(cloudUrl(entry.provider, "download", entry.id), {
+    const response = await fetch(cloudUrl(entry.accountId, "download", entry.id), {
       credentials: "same-origin",
       cache: "no-store"
     });
@@ -756,8 +914,8 @@
 
   async function collectFolderDownloadEntries(folder, entries) {
     const rootName = String(folder.name || "資料夾");
-    const queue = [{ id: folder.id, provider: folder.provider, path: rootName }];
-    const visitedFolders = new Set([folder.provider + ":" + folder.id]);
+    const queue = [{ id: folder.id, accountId: folder.accountId, path: rootName }];
+    const visitedFolders = new Set([folder.accountId + ":" + folder.id]);
     let visitedItems = 0;
     entries.push({ isDirectory: true, name: rootName, zipName: rootName + "/" });
     if (entries.length > ZIP_MAX_ENTRIES) {
@@ -769,7 +927,7 @@
       let pageToken = "";
       do {
         setDownloadProgress("正在整理資料夾「" + rootName + "」… " + entries.length + " 個項目");
-        const page = await requestProviderList(current.provider, current.id, "", pageToken);
+        const page = await requestAccountList(current.accountId, current.id, "", pageToken);
         for (const item of page.items) {
           visitedItems += 1;
           if (visitedItems > ZIP_MAX_ENTRIES) {
@@ -777,12 +935,12 @@
           }
           const itemName = String(item.name || (item.isFolder ? "未命名資料夾" : "未命名檔案"));
           if (item.isFolder) {
-            const key = item.provider + ":" + item.id;
+            const key = item.accountId + ":" + item.id;
             if (visitedFolders.has(key)) continue;
             visitedFolders.add(key);
             const path = current.path + "/" + itemName;
             entries.push({ isDirectory: true, name: itemName, zipName: path + "/" });
-            queue.push({ id: item.id, provider: item.provider, path });
+            queue.push({ id: item.id, accountId: item.accountId, path });
           } else {
             entries.push({ ...item, zipName: current.path + "/" + itemName });
           }
@@ -950,12 +1108,12 @@
 
   function selectedItemFromCheckbox(checkbox) {
     const key = checkbox.dataset.select || "";
-    const [provider, ...idParts] = key.split(":");
-    const id = idParts.join(":");
-    const item = state.items.find((entry) => entry.provider === provider && entry.id === id);
+    const { accountId, id } = parseSelectionKey(key);
+    const item = state.items.find((entry) => entry.accountId === accountId && entry.id === id);
     if (item) {
       return {
         id: item.id,
+        accountId: item.accountId,
         provider: item.provider,
         name: item.name,
         isFolder: item.isFolder,
@@ -968,7 +1126,8 @@
     const nameButton = row.querySelector(".file-name button");
     return {
       id: row.dataset.id || id,
-      provider: row.dataset.provider || provider,
+      accountId: row.dataset.accountId || accountId,
+      provider: row.dataset.provider || "",
       name: nameButton ? nameButton.textContent : "",
       isFolder: row.classList.contains("folder-row"),
       size: 0
@@ -981,18 +1140,19 @@
       if (item) state.selected.set(checkbox.dataset.select, item);
     });
     ui.selectionCount.textContent = String(state.selected.size);
-    const allLoadedSelected = state.items.length > 0 && state.items.every((item) => state.selected.has(item.provider + ":" + item.id));
+    const allLoadedSelected = state.items.length > 0 && state.items.every((item) => state.selected.has(selectionKey(item.accountId, item.id)));
     ui.selectAll.disabled = state.items.length === 0 || allLoadedSelected;
     ui.clearSelection.disabled = state.selected.size === 0;
     ui.downloadSelected.disabled = state.downloading || state.selected.size === 0;
-    const providers = new Set(Array.from(state.selected.values()).map((item) => item.provider));
-    const movable = providers.size === 1 && state.provider !== "all" && providers.has(state.provider);
-    ui.move.disabled = !movable || state.selected.size === 0 || !state.providers[state.provider];
+    const accountIds = new Set(Array.from(state.selected.values()).map((item) => item.accountId));
+    const movable = accountIds.size === 1 && state.viewAccountId !== "all" && accountIds.has(state.viewAccountId);
+    ui.move.disabled = !movable || state.selected.size === 0 || !findAccount(state.viewAccountId);
   }
 
   function selectAllLoaded() {
-    for (const item of state.items) state.selected.set(item.provider + ":" + item.id, {
+    for (const item of state.items) state.selected.set(selectionKey(item.accountId, item.id), {
       id: item.id,
+      accountId: item.accountId,
       provider: item.provider,
       name: item.name,
       isFolder: item.isFolder,
@@ -1008,8 +1168,11 @@
     updateSelection();
   }
 
-  async function mutate(action, payload, provider = state.provider) {
-    const data = await callApi("/api/cloud?provider=" + encodeURIComponent(provider) + "&action=" + encodeURIComponent(action), {
+  async function mutate(action, payload, accountId = state.viewAccountId) {
+    if (!accountId || accountId === "all") {
+      throw new Error("請先選擇要操作的雲端帳戶。");
+    }
+    const data = await callApi("/api/cloud?accountId=" + encodeURIComponent(accountId) + "&action=" + encodeURIComponent(action), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload)
@@ -1018,8 +1181,8 @@
   }
 
   function navigateTo(item) {
-    const resetPath = state.provider === "all" || Boolean(state.search);
-    state.provider = item.provider;
+    const resetPath = state.viewAccountId === "all" || Boolean(state.search);
+    state.viewAccountId = item.accountId;
     if (resetPath) state.breadcrumbs = [];
     state.breadcrumbs.push({ id: item.id, name: item.name });
     state.folderId = item.id;
@@ -1039,7 +1202,7 @@
       state.folderName = "";
       state.search = "";
       ui.search.value = "";
-      if (state.provider === "all") state.selected.clear();
+      if (state.viewAccountId === "all") state.selected.clear();
     } else {
       state.breadcrumbs = state.breadcrumbs.slice(0, depth + 1);
       const current = state.breadcrumbs[state.breadcrumbs.length - 1];
@@ -1053,17 +1216,18 @@
 
   async function handleItemAction(action, button) {
     const id = button.dataset.id;
-    const provider = button.dataset.provider || button.closest("tr").querySelector("[data-select]").dataset.select.split(":")[0];
-    const item = state.items.find((entry) => entry.id === id && entry.provider === provider);
+    const accountId = button.dataset.accountId || (button.closest("tr") && button.closest("tr").dataset.accountId) || "";
+    const item = state.items.find((entry) => entry.id === id && entry.accountId === accountId);
     if (action === "open" && item) return navigateTo(item);
     if (action === "preview" && item) return preview(item);
     if (action === "download" && item && !item.isFolder) {
-      if (state.selected.has(provider + ":" + id)) {
+      if (state.selected.has(selectionKey(accountId, id))) {
         openSelectedDownloadOptions();
       } else {
         startIndividualDownloads([{
           id: item.id,
-          provider,
+          accountId,
+          provider: item.provider,
           name: item.name,
           size: Number(item.size) || 0
         }]);
@@ -1073,7 +1237,7 @@
     if (action === "share" && item) {
       if (!window.confirm("建立唯讀公開分享連結？任何持有連結的人都可以檢視「" + item.name + "」。")) return;
       try {
-        const result = await mutate("share-link", { id }, provider);
+        const result = await mutate("share-link", { id }, accountId);
         if (typeof result.url !== "string" || !result.url) throw new Error("雲端服務沒有回傳分享連結。");
         ui.shareLink.value = result.url;
         ui.shareDialog.showModal();
@@ -1084,29 +1248,30 @@
       const name = window.prompt("輸入新的檔案名稱：", item.name);
       if (!name || name === item.name) return;
       try {
-        await mutate("rename", { id, name }, provider);
+        await mutate("rename", { id, name }, accountId);
         toast("已重新命名。");
         await loadFiles();
       } catch (error) { toast(error.message, true); }
       return;
     }
     if (action === "delete" && item) {
-      const key = provider + ":" + id;
+      const key = selectionKey(accountId, id);
       const entries = state.selected.has(key) && state.selected.size > 1
         ? Array.from(state.selected.values())
-        : [{ id, provider, name: item.name }];
+        : [{ id, accountId, name: item.name }];
+      const account = findAccount(accountId);
       const confirmation = entries.length > 1
         ? "確定要刪除已選取的 " + entries.length + " 個項目？"
-        : "確定要從 " + providerLabel(provider) + " 刪除「" + item.name + "」？";
+        : "確定要從 " + (account ? accountButtonLabel(account) : providerLabel(item.provider)) + " 刪除「" + item.name + "」？";
       if (!window.confirm(confirmation)) return;
 
       const failures = [];
       let deleted = 0;
       for (const entry of entries) {
-        const selectedItem = state.items.find((candidate) => candidate.id === entry.id && candidate.provider === entry.provider);
+        const selectedItem = state.items.find((candidate) => candidate.id === entry.id && candidate.accountId === entry.accountId);
         try {
-          await mutate("delete", { id: entry.id }, entry.provider);
-          state.selected.delete(entry.provider + ":" + entry.id);
+          await mutate("delete", { id: entry.id }, entry.accountId);
+          state.selected.delete(selectionKey(entry.accountId, entry.id));
           deleted += 1;
         } catch (error) {
           failures.push({ name: selectedItem ? selectedItem.name : entry.name || entry.id, error });
@@ -1126,9 +1291,9 @@
   }
 
   function preview(item) {
-    const url = cloudUrl(item.provider, "preview", item.id);
+    const url = cloudUrl(item.accountId, "preview", item.id);
     ui.previewName.textContent = item.name;
-    ui.previewDownload.href = cloudUrl(item.provider, "download", item.id);
+    ui.previewDownload.href = cloudUrl(item.accountId, "download", item.id);
     ui.previewImage.hidden = fileCategory(item) !== "圖片";
     ui.previewStage.hidden = ui.previewImage.hidden;
     ui.previewImage.alt = item.name;
@@ -1264,10 +1429,14 @@
   }
 
   async function createFolder() {
+    if (state.viewAccountId === "all" || !findAccount(state.viewAccountId)) {
+      toast("請先選擇單一帳戶再建資料夾。", true);
+      return;
+    }
     const name = window.prompt("新資料夾名稱：");
     if (!name || !name.trim()) return;
     try {
-      await mutate("create-folder", { name: name.trim(), parentId: state.folderId });
+      await mutate("create-folder", { name: name.trim(), parentId: state.folderId }, state.viewAccountId);
       toast("資料夾已建立。");
       await loadFiles();
     } catch (error) { toast(error.message, true); }
@@ -1275,10 +1444,10 @@
 
   async function moveSelected() {
     const entries = Array.from(state.selected.values());
-    if (!entries.length || state.provider === "all") return;
-    const provider = entries[0].provider;
-    if (entries.some((entry) => entry.provider !== provider)) {
-      toast("一次只能移動同一個雲端的檔案。", true);
+    if (!entries.length || state.viewAccountId === "all") return;
+    const accountId = entries[0].accountId;
+    if (entries.some((entry) => entry.accountId !== accountId)) {
+      toast("一次只能移動同一個帳戶的檔案。", true);
       return;
     }
     if (entries.some((entry) => entry.id === state.folderId)) {
@@ -1287,7 +1456,7 @@
     }
     if (!window.confirm("將 " + entries.length + " 個項目移至「" + (state.folderName || "我的檔案") + "」？")) return;
     try {
-      for (const entry of entries) await mutate("move", { id: entry.id, parentId: state.folderId }, provider);
+      for (const entry of entries) await mutate("move", { id: entry.id, parentId: state.folderId }, accountId);
       state.selected.clear();
       toast("項目已移動。");
       await loadFiles();
@@ -1352,18 +1521,21 @@
         : "";
   }
 
-  function openUploadOptions(files, provider, parentId) {
+  function openUploadOptions(files, accountId, parentId) {
+    const account = findAccount(accountId);
+    const provider = account ? account.provider : "";
     const maxFileSize = provider === "google" ? GOOGLE_MAX_FILE_SIZE : ONEDRIVE_MAX_FILE_SIZE;
     const acceptedFiles = files.filter((file) => file.size <= maxFileSize);
     const rejectedFiles = files.filter((file) => file.size > maxFileSize);
     const totalSize = files.reduce((total, file) => total + file.size, 0);
     const providerLimit = provider === "google" ? "5 TB" : "250 GB";
+    const accountLabel = account ? accountButtonLabel(account) : providerLabel(provider);
 
-    state.pendingUpload = { files: acceptedFiles, provider, parentId };
+    state.pendingUpload = { files: acceptedFiles, accountId, parentId };
     ui.uploadFilesSummary.textContent =
       "已選取 " + files.length + " 個檔案（" + formatUploadSize(totalSize) + "）；合規檔案會逐檔上傳，多檔可選擇打包 ZIP。";
     ui.uploadLimits.replaceChildren();
-    appendUploadLimit(providerLabel(provider) + " 單一檔案上限：" + providerLimit + "。實際可用容量及組織政策仍以雲端帳戶為準。");
+    appendUploadLimit(accountLabel + " 單一檔案上限：" + providerLimit + "。實際可用容量及組織政策仍以雲端帳戶為準。");
     if (provider === "google") {
       appendUploadLimit("Google Drive 每位使用者每 24 小時有 750 GB 上傳／複製配額；超出配額的單一檔案可能仍會完成，後續檔案則要等配額重設。");
       appendUploadLimit("未完成的 Google 上傳不會建立 Drive 檔案；臨時 session 最遲一週到期。");
@@ -1567,8 +1739,8 @@
     });
   }
 
-  function queryGoogleUploadStatus(uploadUrl, fileSize) {
-    return mutate("upload-status", { uploadUrl, size: fileSize }, "google");
+  function queryGoogleUploadStatus(uploadUrl, fileSize, accountId) {
+    return mutate("upload-status", { uploadUrl, size: fileSize }, accountId);
   }
 
   function googleUploadNextOffset(range, fileSize) {
@@ -1588,8 +1760,8 @@
       (response.detail ? "：" + response.detail : "。"));
   }
 
-  async function googleUploadPosition(uploadUrl, file) {
-    const response = await queryGoogleUploadStatus(uploadUrl, file.size);
+  async function googleUploadPosition(uploadUrl, file, accountId) {
+    const response = await queryGoogleUploadStatus(uploadUrl, file.size, accountId);
     if (response.status === 200 || response.status === 201) {
       return { complete: true, nextOffset: file.size };
     }
@@ -1611,18 +1783,20 @@
     }
   }
 
-  async function uploadFile(file, provider, parentId, fileIndex = 1, fileCount = 1) {
+  async function uploadFile(file, accountId, parentId, fileIndex = 1, fileCount = 1) {
     if (!file.size) {
       setUploadActivity("正在建立空檔案「" + file.name + "」（" + fileIndex + "/" + fileCount + "）…");
-      await mutate("upload-empty", { name: file.name, mimeType: file.type || "application/octet-stream", parentId }, provider);
+      await mutate("upload-empty", { name: file.name, mimeType: file.type || "application/octet-stream", parentId }, accountId);
       return;
     }
+    const account = findAccount(accountId);
+    const provider = account ? account.provider : "";
     const { uploadUrl, chunkSize = CHUNK_SIZE } = await mutate("upload-session", {
       name: file.name,
       mimeType: file.type || "application/octet-stream",
       size: file.size,
       parentId
-    }, provider);
+    }, accountId);
     try {
       if (provider === "google") {
         let start = 0;
@@ -1640,7 +1814,7 @@
           } catch (error) {
             let position;
             try {
-              position = await googleUploadPosition(uploadUrl, file);
+              position = await googleUploadPosition(uploadUrl, file, accountId);
             } catch (statusError) {
               throw new Error(error.message + "；無法確認 Google Drive 上傳狀態：" + statusError.message);
             }
@@ -1670,7 +1844,7 @@
           } else {
             let position;
             try {
-              position = await googleUploadPosition(uploadUrl, file);
+              position = await googleUploadPosition(uploadUrl, file, accountId);
             } catch (statusError) {
               throw new Error(uploadResponseError(file, response).message +
                 "；無法確認 Google Drive 上傳狀態：" + statusError.message);
@@ -1695,7 +1869,7 @@
           start = nextOffset;
         }
         if (!complete) {
-          const position = await googleUploadPosition(uploadUrl, file);
+          const position = await googleUploadPosition(uploadUrl, file, accountId);
           if (!position.complete) {
             throw new Error("Google Drive 已收到 " + formatUploadSize(position.nextOffset) +
               " / " + formatUploadSize(file.size) + "，但回報上傳尚未完成。");
@@ -1733,13 +1907,13 @@
     }
   }
 
-  async function queueUpload(file, provider, parentId) {
+  async function queueUpload(file, accountId, parentId) {
     return dbRequest("uploads", "readwrite", (store) => store.add({
       name: file.name,
       size: file.size,
       type: file.type,
       blob: file,
-      provider,
+      accountId,
       parentId,
       queuedAt: Date.now()
     }));
@@ -1771,7 +1945,9 @@
     return file;
   }
 
-  async function uploadFilesAsZip(files, provider, parentId, options) {
+  async function uploadFilesAsZip(files, accountId, parentId, options) {
+    const account = findAccount(accountId);
+    const provider = account ? account.provider : "";
     const fileLimit = provider === "google" ? GOOGLE_MAX_FILE_SIZE : ONEDRIVE_MAX_FILE_SIZE;
     const totalSize = files.reduce((total, file) => total + file.size, 0);
     if (files.length < 2) throw new Error("請選取至少兩個檔案才能打包 ZIP。");
@@ -1799,20 +1975,22 @@
     const zipFile = new File([zipBlob], name, { type: "application/zip" });
     if (zipFile.size > fileLimit) throw new Error("ZIP 超過雲端單檔上限，未上傳。");
     if (!navigator.onLine) {
-      await queueUpload(zipFile, provider, parentId);
+      await queueUpload(zipFile, accountId, parentId);
       toast("已將 " + files.length + " 個檔案的 ZIP 加入離線上傳佇列。");
       return;
     }
-    await uploadFile(zipFile, provider, parentId);
+    await uploadFile(zipFile, accountId, parentId);
     setUploadActivity("「" + zipFile.name + "」上傳完成", 100);
     toast(files.length + " 個檔案已打包並上傳為「" + zipFile.name + "」。");
   }
 
-  async function uploadFiles(files, provider, parentId, options) {
-    if (!provider || provider === "all" || !state.providers[provider]) {
+  async function uploadFiles(files, accountId, parentId, options) {
+    if (!accountId || accountId === "all" || !findAccount(accountId)) {
       toast("請先切換到已連結的雲端帳戶。", true);
       return;
     }
+    const account = findAccount(accountId);
+    const provider = account.provider;
     state.uploading = true;
     updateHeader();
     try {
@@ -1829,7 +2007,7 @@
         }
         try {
           setUploadActivity("正在建立新資料夾「" + folderName + "」…");
-          const folder = await mutate("create-folder", { name: folderName, parentId }, provider);
+          const folder = await mutate("create-folder", { name: folderName, parentId }, accountId);
           if (!folder || typeof folder.id !== "string" || !folder.id) {
             throw new Error("雲端服務沒有回傳新資料夾 ID。");
           }
@@ -1844,7 +2022,7 @@
 
       if (options.zipFiles) {
         try {
-          await uploadFilesAsZip(files, provider, uploadParentId, options);
+          await uploadFilesAsZip(files, accountId, uploadParentId, options);
         } catch (error) {
           toast(error.message, true);
         }
@@ -1859,11 +2037,11 @@
           try {
             const file = await prepareUploadFile(originalFile, options);
             if (!navigator.onLine) {
-              await queueUpload(file, provider, uploadParentId);
+              await queueUpload(file, accountId, uploadParentId);
               toast("「" + file.name + "」已加入離線上傳佇列。");
               continue;
             }
-            await uploadFile(file, provider, uploadParentId, index + 1, files.length);
+            await uploadFile(file, accountId, uploadParentId, index + 1, files.length);
             setUploadActivity("「" + file.name + "」上傳完成（" + (index + 1) + "/" + files.length + "）", 100);
             toast("「" + file.name + "」已上傳。");
           } catch (error) {
@@ -1894,11 +2072,12 @@
     try {
       let failed = false;
       for (const upload of uploads) {
-        if (!state.providers[upload.provider]) continue;
+        const accountId = upload.accountId || upload.provider;
+        if (!findAccount(accountId)) continue;
         try {
           const file = new File([upload.blob], upload.name, { type: upload.type || "application/octet-stream" });
           setNotice("恢復上傳「" + upload.name + "」…");
-          await uploadFile(file, upload.provider, upload.parentId);
+          await uploadFile(file, accountId, upload.parentId);
           await dbRequest("uploads", "readwrite", (store) => store.delete(upload.id));
           toast("「" + upload.name + "」已完成離線上傳。");
         } catch (error) {
@@ -1919,7 +2098,19 @@
   async function refreshSession() {
     try {
       const data = await callApi("/api/auth/session");
-      state.providers = data.providers || {};
+      const incoming = normalizeProviders(data.providers || data.accounts || []);
+      // Append / merge by id; do not wipe unrelated accounts client-side beyond server truth
+      state.providers = incoming;
+      // Drop storage for accounts no longer present
+      for (const key of Object.keys(state.storage)) {
+        if (!findAccount(key)) delete state.storage[key];
+      }
+      if (state.viewAccountId !== "all" && !findAccount(state.viewAccountId)) {
+        state.viewAccountId = "all";
+        state.folderId = "root";
+        state.folderName = "";
+        state.breadcrumbs = [];
+      }
       try {
         localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(state.providers));
       } catch (storageError) {
@@ -1937,7 +2128,7 @@
         console.error("Could not read the cached account list:", parseError);
       }
       if ((!navigator.onLine || error instanceof TypeError) && cachedAccounts) {
-        state.providers = cachedAccounts;
+        state.providers = normalizeProviders(cachedAccounts);
         updateHeader();
         await refreshStorageInfo();
         await loadFiles();
@@ -1948,40 +2139,56 @@
     }
   }
 
-  document.querySelectorAll(".provider-button").forEach((button) => {
-    button.addEventListener("click", () => {
-      const provider = button.dataset.provider;
-      if (provider === "google" || provider === "onedrive") {
-        if (!state.providers[provider]) {
-          window.location.assign("/api/auth/" + provider + "/start");
-          return;
-        }
-      }
-      state.provider = provider;
-      state.folderId = "root";
-      state.folderName = "";
-      state.breadcrumbs = [];
-      state.search = "";
-      state.nextPageToken = null;
-      state.selected.clear();
-      ui.search.value = "";
-      updateHeader();
-      updateBreadcrumbs();
-      loadFiles();
-    });
+  ui.providerList.addEventListener("click", (event) => {
+    const button = event.target.closest(".provider-button");
+    if (!button || !ui.providerList.contains(button)) return;
+    if (button.dataset.action === "link") {
+      linkNewAccount(button.dataset.provider);
+      return;
+    }
+    const accountId = button.dataset.accountId;
+    if (!accountId) return;
+    // Shift/Alt+click existing account to re-authorize
+    if (accountId !== "all" && (event.shiftKey || event.altKey)) {
+      const account = findAccount(accountId);
+      if (account) reauthorizeAccount(account);
+      return;
+    }
+    state.viewAccountId = accountId;
+    state.folderId = "root";
+    state.folderName = "";
+    state.breadcrumbs = [];
+    state.search = "";
+    state.nextPageToken = null;
+    state.selected.clear();
+    ui.search.value = "";
+    updateHeader();
+    updateBreadcrumbs();
+    loadFiles();
+  });
+  ui.providerList.addEventListener("contextmenu", (event) => {
+    const button = event.target.closest(".provider-button");
+    if (!button || !ui.providerList.contains(button)) return;
+    const accountId = button.dataset.accountId;
+    if (!accountId || accountId === "all" || button.dataset.action === "link") return;
+    event.preventDefault();
+    const account = findAccount(accountId);
+    if (!account) return;
+    const choice = window.confirm("帳戶「" + accountDisplayName(account) + "」\n\n確定 = 重新授權\n取消 = 關閉");
+    if (choice) reauthorizeAccount(account);
   });
   ui.refresh.addEventListener("click", () => {
     loadFiles();
     refreshStorageInfo();
   });
   ui.upload.addEventListener("click", () => {
-    state.uploadProvider = state.provider === "all" ? ui.uploadProvider.value : state.provider;
+    state.uploadAccountId = state.viewAccountId === "all" ? ui.uploadProvider.value : state.viewAccountId;
     ui.picker.click();
   });
   ui.picker.addEventListener("change", () => {
     const files = Array.from(ui.picker.files || []);
     ui.picker.value = "";
-    if (files.length) openUploadOptions(files, state.uploadProvider, state.folderId);
+    if (files.length) openUploadOptions(files, state.uploadAccountId, state.folderId);
   });
   document.addEventListener("dragenter", (event) => {
     if (!isFileDrag(event)) return;
@@ -2018,14 +2225,14 @@
       toast("目前有上傳作業進行中，請完成後再拖入檔案。", true);
       return;
     }
-    const provider = state.provider === "all" ? ui.uploadProvider.value : state.provider;
-    if (!provider || provider === "all" || !state.providers[provider]) {
-      toast(state.provider === "all"
+    const accountId = state.viewAccountId === "all" ? ui.uploadProvider.value : state.viewAccountId;
+    if (!accountId || accountId === "all" || !findAccount(accountId)) {
+      toast(state.viewAccountId === "all"
         ? "請先連結雲端帳戶並選擇上傳目標。"
-        : "請先連結 " + providerLabel(state.provider) + "。", true);
+        : "請先連結此雲端帳戶。", true);
       return;
     }
-    openUploadOptions(files, provider, state.folderId);
+    openUploadOptions(files, accountId, state.folderId);
   });
   ui.cancelUpload.addEventListener("click", () => ui.uploadOptions.close());
   ui.uploadOptions.addEventListener("close", () => { state.pendingUpload = null; });
@@ -2052,7 +2259,7 @@
       convertVideos: ui.convertVideos.checked
     };
     ui.uploadOptions.close();
-    uploadFiles(pending.files, pending.provider, pending.parentId, options);
+    uploadFiles(pending.files, pending.accountId, pending.parentId, options);
   });
   ui.newFolder.addEventListener("click", createFolder);
   ui.move.addEventListener("click", moveSelected);
@@ -2103,7 +2310,7 @@
     if (event.target.closest("[data-select]")) return;
     const row = event.target.closest("tr");
     if (!row) return;
-    const item = state.items.find((entry) => entry.id === row.dataset.id && entry.provider === row.dataset.provider);
+    const item = state.items.find((entry) => entry.id === row.dataset.id && entry.accountId === row.dataset.accountId);
     if (item && item.isFolder) navigateTo(item);
   });
   ui.rows.addEventListener("change", (event) => {
