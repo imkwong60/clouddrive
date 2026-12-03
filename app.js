@@ -364,12 +364,39 @@
     startAccountAuth(account.provider, { accountId: account.id, reauth: true, email: account.email || "" });
   }
 
+  async function unlinkAccount(account) {
+    if (state.uploading) {
+      toast("目前有上傳作業，請完成後再解除連結。", true);
+      return;
+    }
+    const label = accountDisplayName(account);
+    if (!window.confirm(
+      "確定解除「" + label + "」的連結？\n\n只會從本應用程式移除此帳戶，不會刪除雲端檔案。若要撤銷 Google 或 Microsoft 帳戶層級的應用授權，需另外到該帳戶設定操作。"
+    )) return;
+    const params = new URLSearchParams({ provider: account.provider, accountId: account.id });
+    try {
+      await callApi("/api/auth/logout?" + params.toString(), { method: "POST" });
+      removeAccountFromState(account.id);
+      updateHeader();
+      updateSelection();
+      updateBreadcrumbs();
+      toast("已解除「" + label + "」的連結。");
+      await loadFiles();
+      await refreshStorageInfo();
+    } catch (error) {
+      toast("解除帳戶連結失敗：" + error.message, true);
+    }
+  }
+
   function removeAccountFromState(accountId) {
     state.providers = connectedAccounts().filter((account) => account.id !== accountId);
     delete state.storage[accountId];
     for (const [key, selected] of state.selected) {
       if (selected.accountId === accountId) state.selected.delete(key);
     }
+    ui.rows.querySelectorAll("[data-select]").forEach((checkbox) => {
+      if (parseSelectionKey(checkbox.dataset.select).accountId === accountId) checkbox.checked = false;
+    });
     if (state.viewAccountId === accountId) {
       state.viewAccountId = "all";
       state.folderId = "root";
@@ -401,6 +428,9 @@
     actions.append(allButton);
 
     for (const account of accounts) {
+      const card = document.createElement("div");
+      card.className = "connected-account";
+
       const button = document.createElement("button");
       button.type = "button";
       button.className = "provider-button" + (state.viewAccountId === account.id ? " active" : "");
@@ -427,7 +457,17 @@
       mark.textContent = markText;
 
       button.append(mark, details);
-      accountList.append(button);
+      const unlink = document.createElement("button");
+      unlink.type = "button";
+      unlink.className = "unlink-account-button";
+      unlink.dataset.action = "unlink";
+      unlink.dataset.accountId = account.id;
+      unlink.dataset.provider = account.provider;
+      unlink.setAttribute("aria-label", "解除連結 " + accountDisplayName(account));
+      unlink.title = "解除連結";
+      unlink.textContent = "×";
+      card.append(button, unlink);
+      accountList.append(card);
     }
 
     const addGoogle = document.createElement("button");
@@ -2176,7 +2216,14 @@
     }
   }
 
-  ui.providerList.addEventListener("click", (event) => {
+  ui.providerList.addEventListener("click", async (event) => {
+    const unlink = event.target.closest(".unlink-account-button");
+    if (unlink && ui.providerList.contains(unlink)) {
+      event.stopPropagation();
+      const account = findAccount(unlink.dataset.accountId);
+      if (account) await unlinkAccount(account);
+      return;
+    }
     const button = event.target.closest(".provider-button");
     if (!button || !ui.providerList.contains(button)) return;
     if (button.dataset.action === "link") {
