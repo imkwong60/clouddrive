@@ -337,6 +337,49 @@ async function createUploadSession(req, res, provider, body) {
   return sendJson(res, 200, { uploadUrl: session.uploadUrl, chunkSize: 10 * 1024 * 1024 });
 }
 
+async function getGoogleUploadStatus(res, body) {
+  const uploadUrl = required(body.uploadUrl, "Google upload session URL");
+  const size = Number(body.size);
+  if (!Number.isSafeInteger(size) || size <= 0) {
+    const error = new Error("A valid Google upload file size is required.");
+    error.statusCode = 400;
+    throw error;
+  }
+  let sessionUrl;
+  try {
+    sessionUrl = new URL(uploadUrl);
+  } catch {
+    const error = new Error("Google upload session URL is invalid.");
+    error.statusCode = 400;
+    throw error;
+  }
+  if (sessionUrl.protocol !== "https:" || sessionUrl.hostname !== "www.googleapis.com" ||
+      sessionUrl.port || sessionUrl.username || sessionUrl.password || sessionUrl.hash ||
+      sessionUrl.pathname !== "/upload/drive/v3/files" || !sessionUrl.searchParams.get("upload_id")) {
+    const error = new Error("Google upload session URL is not accepted.");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const response = await fetch(sessionUrl, {
+    method: "PUT",
+    headers: { "Content-Range": "bytes */" + size },
+    redirect: "error"
+  });
+  if (response.status !== 200 && response.status !== 201 && response.status !== 308) {
+    const detail = (await response.text()).slice(0, 180);
+    const error = new Error("Google Drive upload status request failed (" + response.status + ")" +
+      (detail ? ": " + detail : "."));
+    error.statusCode = 502;
+    throw error;
+  }
+  return sendJson(res, 200, {
+    status: response.status,
+    range: response.headers.get("Range"),
+    detail: (await response.text()).slice(0, 180)
+  });
+}
+
 async function uploadEmptyFile(req, res, provider, body) {
   const name = required(body.name, "File name");
   const parentId = body.parentId || "root";
@@ -449,6 +492,14 @@ module.exports = async function handler(req, res) {
     assertSameOrigin(req);
     const body = typeof req.body === "object" && req.body ? req.body : {};
     if (action === "create-folder") return await createFolder(req, res, provider, body);
+    if (action === "upload-status") {
+      if (provider !== "google") {
+        const error = new Error("Google upload status is only available for Google Drive.");
+        error.statusCode = 400;
+        throw error;
+      }
+      return await getGoogleUploadStatus(res, body);
+    }
     if (action === "rename") return await renameItem(req, res, provider, body);
     if (action === "move") return await moveItem(req, res, provider, body);
     if (action === "delete") return await deleteItem(req, res, provider, body);
