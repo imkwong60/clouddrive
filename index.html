@@ -16,9 +16,14 @@
   <div class="app">
     <main class="main">
       <header class="topbar">
-        <div class="brand-line">
-          <a class="brand" href="./"><img class="brand-logo" src="./icon.svg" alt=""><span><strong>雲盤本本</strong><small>PERSONAL CLOUDS</small></span></a>
-          <span class="connection"><i id="connectionDot"></i><span id="connectionLabel">檢查連線</span></span>
+        <div class="topbar-first-row">
+          <div class="brand-line">
+            <a class="brand" href="./"><img class="brand-logo" src="./icon.svg" alt=""><strong>雲盤本本</strong></a>
+            <span class="connection"><i id="connectionDot"></i><span id="connectionLabel">檢查連線</span></span>
+          </div>
+          <button class="icon-button disconnect-button" id="disconnectButton" type="button" aria-label="中斷目前帳戶" title="中斷目前帳戶" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3m8-7h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8"/></svg>
+          </button>
         </div>
         <h1 class="sr-only" id="providerTitle">Google Drive</h1>
         <nav class="provider-list" aria-label="雲端帳戶">
@@ -30,9 +35,6 @@
           <button class="button button-outline" id="connectButton" type="button">連結 Google Drive</button>
           <select class="button button-outline upload-provider-select" id="uploadProviderSelect" aria-label="上傳至雲端" hidden></select>
           <button class="button button-primary" id="uploadButton" type="button" disabled>＋ 上傳檔案</button>
-          <button class="icon-button disconnect-button" id="disconnectButton" type="button" aria-label="中斷目前帳戶" title="中斷目前帳戶" hidden>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3m8-7h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8"/></svg>
-          </button>
           <input id="filePicker" type="file" multiple hidden>
         </div>
       </header>
