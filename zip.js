@@ -60,20 +60,36 @@
     return { data: compressed, method: 8, crc: (crc ^ 0xffffffff) >>> 0 };
   }
 
-  function uniqueName(file, usedNames) {
-    const original = String(file.name || "file").replace(/[\\/]/g, "_") || "file";
+  function safeEntryName(value, fallback) {
+    const raw = String(value || "").replace(/\\/g, "/");
+    const isDirectory = raw.endsWith("/");
+    const segments = raw.split("/")
+      .filter((segment) => segment && segment !== "." && segment !== "..")
+      .map((segment) => segment.replace(/[\x00-\x1f:*?"<>|]/g, "_"));
+    const name = segments.join("/") + (isDirectory && segments.length ? "/" : "");
+    return name || fallback;
+  }
+
+  function uniqueName(file, usedNames, entryName) {
+    const fallback = String(file.name || "file").replace(/[\\/]/g, "_") || "file";
+    const original = entryName === undefined ? fallback : safeEntryName(entryName, fallback);
     if (!usedNames.has(original)) {
       usedNames.add(original);
       return original;
     }
-    const extensionIndex = original.lastIndexOf(".");
-    const base = extensionIndex > 0 ? original.slice(0, extensionIndex) : original;
-    const extension = extensionIndex > 0 ? original.slice(extensionIndex) : "";
+    const isDirectory = original.endsWith("/");
+    const pathName = isDirectory ? original.slice(0, -1) : original;
+    const separatorIndex = pathName.lastIndexOf("/");
+    const directory = separatorIndex >= 0 ? pathName.slice(0, separatorIndex + 1) : "";
+    const leafName = separatorIndex >= 0 ? pathName.slice(separatorIndex + 1) : pathName;
+    const extensionIndex = leafName.lastIndexOf(".");
+    const base = extensionIndex > 0 ? leafName.slice(0, extensionIndex) : leafName;
+    const extension = extensionIndex > 0 ? leafName.slice(extensionIndex) : "";
     let suffix = 2;
-    let candidate = base + " (" + suffix + ")" + extension;
+    let candidate = directory + base + " (" + suffix + ")" + extension + (isDirectory ? "/" : "");
     while (usedNames.has(candidate)) {
       suffix += 1;
-      candidate = base + " (" + suffix + ")" + extension;
+      candidate = directory + base + " (" + suffix + ")" + extension + (isDirectory ? "/" : "");
     }
     usedNames.add(candidate);
     return candidate;
@@ -134,7 +150,7 @@
     return record;
   }
 
-  async function create(files, onProgress = () => {}, maxSize = Number.MAX_SAFE_INTEGER) {
+  async function create(files, onProgress = () => {}, maxSize = Number.MAX_SAFE_INTEGER, entryNames) {
     if (!files.length || files.length > 0xffff) throw new Error("ZIP 檔案數量必須介乎 1 至 65,535 個。");
     const useDeflate = supportsDeflate();
     const parts = [];
@@ -145,9 +161,10 @@
     let processedSize = 0;
     let offset = 0;
 
-    for (const file of files) {
+    for (let index = 0; index < files.length; index += 1) {
+      const file = files[index];
       if (file.size > 0xffffffff) throw new Error("ZIP 不支援單一檔案大於 4 GB。");
-      const name = encoder.encode(uniqueName(file, usedNames));
+      const name = encoder.encode(uniqueName(file, usedNames, entryNames && entryNames[index]));
       if (name.length > 0xffff) throw new Error("ZIP 內的檔名太長。");
       const entryData = await prepareEntry(file, useDeflate, (bytes) => {
         processedSize += bytes;
