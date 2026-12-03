@@ -1568,21 +1568,7 @@
   }
 
   function queryGoogleUploadStatus(uploadUrl, fileSize) {
-    return new Promise((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-      xhr.open("PUT", uploadUrl);
-      xhr.setRequestHeader("Content-Range", "bytes */" + fileSize);
-      xhr.addEventListener("load", () => {
-        resolve({
-          status: xhr.status,
-          range: xhr.getResponseHeader("Range"),
-          detail: (xhr.responseText || "").slice(0, 180)
-        });
-      });
-      xhr.addEventListener("error", () => reject(new Error("瀏覽器未能取得 Google Drive 上傳狀態回覆。")));
-      xhr.addEventListener("abort", () => reject(new Error("查詢 Google Drive 上傳狀態已中止。")));
-      xhr.send();
-    });
+    return mutate("upload-status", { uploadUrl, size: fileSize }, "google");
   }
 
   function googleUploadNextOffset(range, fileSize) {
