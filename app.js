@@ -782,6 +782,47 @@
     return value.toLocaleString(undefined, { maximumFractionDigits: 1 }) + " " + units[unit];
   }
 
+  async function computeFolderSize(accountId, folderId, onProgress) {
+    const queue = [folderId];
+    const visited = new Set([String(folderId)]);
+    let total = 0;
+    let files = 0;
+    let folders = 0;
+    let listed = 0;
+    const MAX_ITEMS = 20000;
+    while (queue.length) {
+      const currentId = queue.shift();
+      let pageToken = "";
+      do {
+        const page = await requestAccountList(accountId, currentId, "", pageToken);
+        for (const item of page.items) {
+          listed += 1;
+          if (listed > MAX_ITEMS) {
+            const error = new Error("資料夾項目過多（超過 " + MAX_ITEMS.toLocaleString() + "），已停止計算。");
+            error.partial = { total, files, folders, listed, truncated: true };
+            throw error;
+          }
+          if (item.isFolder) {
+            folders += 1;
+            const id = String(item.id);
+            if (!visited.has(id)) {
+              visited.add(id);
+              queue.push(item.id);
+            }
+          } else {
+            files += 1;
+            total += Number(item.size) || 0;
+          }
+        }
+        if (typeof onProgress === "function") {
+          onProgress({ total, files, folders, listed, pending: queue.length });
+        }
+        pageToken = page.nextPageToken || "";
+      } while (pageToken);
+    }
+    return { total, files, folders, listed, truncated: false };
+  }
+
   function formatDate(value) {
     return value ? new Date(value).toLocaleDateString() : "—";
   }
@@ -877,7 +918,23 @@
       const sizeCell = document.createElement("td");
       sizeCell.className = "size-cell";
       sizeCell.dataset.label = "大小";
-      sizeCell.textContent = item.isFolder ? "—" : formatSize(item.size);
+      const knownSize = Number(item.size);
+      const hasKnownSize = Number.isFinite(knownSize) && knownSize > 0;
+      if (item.isFolder) {
+        if (hasKnownSize) {
+          sizeCell.textContent = formatSize(knownSize);
+          if (item.sizeComputed) {
+            sizeCell.title = "含所有子資料夾內檔案（本機計算）";
+          } else {
+            sizeCell.title = "雲端回報的資料夾大小（若有）";
+          }
+        } else {
+          sizeCell.textContent = "—";
+          sizeCell.title = "資料夾總大小需另外計算";
+        }
+      } else {
+        sizeCell.textContent = formatSize(item.size);
+      }
 
       const actionCell = document.createElement("td");
       actionCell.className = "action-cell";
@@ -889,6 +946,13 @@
         download.dataset.accountId = item.accountId;
         download.dataset.provider = account.provider || item.provider || "";
         actions.append(download);
+      } else if (!(Number.isFinite(Number(item.size)) && Number(item.size) > 0)) {
+        const calcSize = makeButton("計算大小", "folder-size");
+        calcSize.dataset.id = item.id;
+        calcSize.dataset.accountId = item.accountId;
+        calcSize.dataset.provider = account.provider || item.provider || "";
+        calcSize.title = "加總此資料夾與所有子資料夾內的檔案大小";
+        actions.append(calcSize);
       }
       const rename = makeButton("重新命名", "rename");
       const remove = makeButton("刪除", "delete");
@@ -1343,6 +1407,69 @@
           name: item.name,
           size: Number(item.size) || 0
         }]);
+      }
+      return;
+    }
+    if (action === "folder-size" && item && item.isFolder) {
+      if (!navigator.onLine) {
+        toast("計算資料夾大小需要網絡連線。", true);
+        return;
+      }
+      if (state.loading || state.uploading || state.downloading) {
+        toast("請先完成目前的讀取／上傳／下載作業。", true);
+        return;
+      }
+      const label = item.name || "資料夾";
+      button.disabled = true;
+      const originalLabel = button.textContent;
+      button.textContent = "計算中…";
+      setNotice("正在計算「" + label + "」的總大小…");
+      try {
+        const result = await computeFolderSize(accountId, item.id, (progress) => {
+          setNotice(
+            "正在計算「" + label + "」… 已掃描 " + progress.listed.toLocaleString() +
+            " 項（檔案 " + progress.files.toLocaleString() +
+            "、資料夾 " + progress.folders.toLocaleString() +
+            "）· 目前 " + formatSize(progress.total)
+          );
+        });
+        item.size = result.total;
+        item.sizeComputed = true;
+        const row = button.closest("tr");
+        const sizeCell = row && row.querySelector(".size-cell");
+        if (sizeCell) {
+          sizeCell.textContent = formatSize(result.total);
+          sizeCell.title = "含所有子資料夾內檔案 · " +
+            result.files.toLocaleString() + " 個檔案 · " +
+            result.folders.toLocaleString() + " 個子資料夾";
+        }
+        button.remove();
+        setNotice("");
+        toast(
+          "「" + label + "」總大小 " + formatSize(result.total) +
+          "（" + result.files.toLocaleString() + " 個檔案）"
+        );
+      } catch (error) {
+        if (error && error.partial) {
+          item.size = error.partial.total;
+          item.sizeComputed = true;
+          const row = button.closest("tr");
+          const sizeCell = row && row.querySelector(".size-cell");
+          if (sizeCell) {
+            sizeCell.textContent = formatSize(error.partial.total) + "+";
+            sizeCell.title = "已截斷的部分加總";
+          }
+          setNotice(error.message, "error");
+          toast(
+            "「" + label + "」部分加總 " + formatSize(error.partial.total) + "（已截斷）",
+            true
+          );
+        } else {
+          setNotice("");
+          toast("無法計算「" + label + "」大小：" + (error && error.message ? error.message : error), true);
+        }
+        button.disabled = false;
+        button.textContent = originalLabel;
       }
       return;
     }
