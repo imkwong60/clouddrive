@@ -771,6 +771,9 @@
     const visitedFolders = new Set([folder.provider + ":" + folder.id]);
     let visitedItems = 0;
     entries.push({ isDirectory: true, name: rootName, zipName: rootName + "/" });
+    if (entries.length > ZIP_MAX_ENTRIES) {
+      throw new Error("資料夾內容超過 65,535 個項目，不能打包 ZIP。");
+    }
 
     while (queue.length) {
       const current = queue.shift();
@@ -855,6 +858,7 @@
       toast("離線時無法下載雲端檔案。", true);
       return;
     }
+    updateSelection();
     const selected = Array.from(state.selected.values());
     const folders = selected.filter((entry) => entry.isFolder);
     const entries = selected.filter((entry) => !entry.isFolder);
@@ -955,7 +959,38 @@
     updateSelection();
   }
 
+  function selectedItemFromCheckbox(checkbox) {
+    const key = checkbox.dataset.select || "";
+    const [provider, ...idParts] = key.split(":");
+    const id = idParts.join(":");
+    const item = state.items.find((entry) => entry.provider === provider && entry.id === id);
+    if (item) {
+      return {
+        id: item.id,
+        provider: item.provider,
+        name: item.name,
+        isFolder: item.isFolder,
+        size: Number(item.size) || 0
+      };
+    }
+
+    const row = checkbox.closest("tr");
+    if (!row) return null;
+    const nameButton = row.querySelector(".file-name button");
+    return {
+      id: row.dataset.id || id,
+      provider: row.dataset.provider || provider,
+      name: nameButton ? nameButton.textContent : "",
+      isFolder: row.classList.contains("folder-row"),
+      size: 0
+    };
+  }
+
   function updateSelection() {
+    ui.rows.querySelectorAll("[data-select]:checked").forEach((checkbox) => {
+      const item = selectedItemFromCheckbox(checkbox);
+      if (item) state.selected.set(checkbox.dataset.select, item);
+    });
     ui.selectionCount.textContent = String(state.selected.size);
     const allLoadedSelected = state.items.length > 0 && state.items.every((item) => state.selected.has(item.provider + ":" + item.id));
     ui.selectAll.disabled = state.items.length === 0 || allLoadedSelected;
@@ -2110,19 +2145,11 @@
   ui.rows.addEventListener("change", (event) => {
     const checkbox = event.target.closest("[data-select]");
     if (!checkbox) return;
-    const [provider, ...idParts] = checkbox.dataset.select.split(":");
     const key = checkbox.dataset.select;
-    const item = state.items.find((entry) => entry.provider === provider && entry.id === idParts.join(":"));
-    if (checkbox.checked && item) {
-      state.selected.set(key, {
-        id: item.id,
-        provider,
-        name: item.name,
-        isFolder: item.isFolder,
-        size: Number(item.size) || 0
-      });
-    }
-    else state.selected.delete(key);
+    if (checkbox.checked) {
+      const item = selectedItemFromCheckbox(checkbox);
+      if (item) state.selected.set(key, item);
+    } else state.selected.delete(key);
     updateSelection();
   });
   ui.breadcrumbs.addEventListener("click", (event) => {
