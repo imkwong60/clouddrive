@@ -846,9 +846,15 @@
       cloudCell.dataset.label = "雲端";
       const tag = document.createElement("span");
       tag.className = "provider-tag";
-      tag.textContent = account.email
-        ? providerLabel(account.provider) + " · " + account.email
-        : providerLabel(account.provider || item.provider);
+      const providerName = providerLabel(account.provider || item.provider);
+      const accountLabel = account.email || account.name || "";
+      const fullCloudLabel = accountLabel ? providerName + " · " + accountLabel : providerName;
+      tag.title = fullCloudLabel;
+      if (accountLabel && accountLabel.length > 18) {
+        tag.textContent = providerName + " · " + accountLabel.slice(0, 10) + "…" + accountLabel.slice(-8);
+      } else {
+        tag.textContent = fullCloudLabel;
+      }
       cloudCell.append(tag);
 
       const dateCell = document.createElement("td");
@@ -954,9 +960,6 @@
       toast("離線時無法下載雲端檔案。", true);
       return;
     }
-    toast(entries.length > 1
-      ? "正在向雲端索取 " + entries.length + " 個檔案…大檔可能需等待數秒才會出現下載。"
-      : "正在向雲端索取檔案…大檔可能需等待數秒才會出現下載。");
     for (const entry of entries) {
       const link = document.createElement("a");
       link.href = cloudUrl(entry.accountId, "download", entry.id);
@@ -965,12 +968,9 @@
       link.click();
       link.remove();
     }
-    if (entries.length > 1) {
-      // Browsers often block subsequent downloads; remind after the first click burst.
-      window.setTimeout(() => {
-        toast("已送出 " + entries.length + " 個下載要求；如瀏覽器詢問，請允許多個下載。");
-      }, 800);
-    }
+    toast(entries.length > 1
+      ? "已送出 " + entries.length + " 個下載要求；如瀏覽器詢問，請允許多個下載。"
+      : "已開始下載。");
   }
 
   async function fetchDownloadFile(entry, downloadedBytes, onProgress) {
@@ -2504,13 +2504,6 @@
       ui.shareLink.select();
       toast("無法自動複製，請手動複製已選取的連結。");
     }
-  });
-  ui.previewDownload.addEventListener("click", () => {
-    if (!navigator.onLine) {
-      toast("離線時無法下載雲端檔案。", true);
-      return;
-    }
-    toast("正在向雲端索取檔案…大檔可能需等待數秒才會出現下載。");
   });
   ui.previewStage.addEventListener("pointerdown", onPreviewPointerDown);
   ui.previewStage.addEventListener("pointermove", onPreviewPointerMove);
