@@ -149,6 +149,7 @@ dialog#downloadOptionsDialog { overflow: auto; }
 .preview-video-wrap .plyr { --plyr-color-main: #496bea; border-radius: 10px; overflow: hidden; }
 .preview-video-wrap .plyr--video { background: #101827; }
 .preview-video-wrap .plyr__video-wrapper { background: #101827; }
+.preview-video-wrap video { transform: translateZ(0); backface-visibility: hidden; }
 .preview-stage.is-video { touch-action: manipulation; height: min(70vh, 720px); }
 .preview-stage.is-audio {
   touch-action: manipulation;
