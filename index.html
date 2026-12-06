@@ -9,7 +9,9 @@
   <title>雲盤本本</title>
   <link rel="manifest" href="./manifest.json">
   <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./vendor/plyr.css">
   <script src="./zip.js" defer></script>
+  <script src="./vendor/plyr.min.js" defer></script>
   <script src="./app.js" defer></script>
 </head>
 <body>
@@ -66,7 +68,12 @@
   <dialog id="previewDialog" aria-labelledby="previewName">
     <form method="dialog"><button class="icon-button dialog-close" aria-label="關閉">×</button></form>
     <h2 id="previewName">檔案預覽</h2>
-    <div class="preview-stage" id="previewStage" hidden><img id="previewImage" alt="" draggable="false"></div>
+    <div class="preview-stage" id="previewStage" hidden>
+      <img id="previewImage" alt="" draggable="false">
+      <div class="preview-video-wrap" id="previewVideoWrap" hidden>
+        <video id="previewVideo" playsinline crossorigin="anonymous"></video>
+      </div>
+    </div>
     <p id="previewMessage"></p>
     <div class="preview-actions">
       <div class="preview-zoom-controls" id="previewZoomControls" hidden>
