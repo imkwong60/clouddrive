@@ -1398,8 +1398,7 @@
     const extensionMatch = name.match(/\.([^.]+)$/);
     const ext = extensionMatch ? extensionMatch[1] : "";
     if (mime === "video/mp4" || mime === "video/webm" || mime === "video/ogg" || mime === "video/quicktime") return true;
-    if (["mp4", "m4v", "webm", "ogv", "ogg"].includes(ext)) return true;
-    if (ext === "mov") return true;
+    if (["mp4", "m4v", "webm", "ogv", "ogg", "mov"].includes(ext)) return true;
     return false;
   }
 
@@ -1409,18 +1408,13 @@
     const name = String(item.name || "").toLowerCase();
     const extensionMatch = name.match(/\.([^.]+)$/);
     const ext = extensionMatch ? extensionMatch[1] : "";
-    if (mime.startsWith("audio/")) {
-      // Most common browser-decodable audio types
-      if (/mp3|mpeg|mp4|aac|m4a|ogg|opus|wav|wave|flac|x-m4a|x-wav/.test(mime)) return true;
-    }
+    if (mime.startsWith("audio/") && /mp3|mpeg|mp4|aac|m4a|ogg|opus|wav|wave|flac|x-m4a|x-wav/.test(mime)) return true;
     return ["mp3", "m4a", "aac", "ogg", "opus", "wav", "flac", "oga"].includes(ext);
   }
 
   function destroyPreviewPlayer() {
     if (previewPlayer) {
-      try {
-        previewPlayer.destroy();
-      } catch (error) {
+      try { previewPlayer.destroy(); } catch (error) {
         console.warn("Could not destroy media player:", error);
       }
       previewPlayer = null;
@@ -1481,21 +1475,27 @@
     return {
       controls: extraControls,
       settings: ["speed"],
-      speed: { selected: 1, options: [0.5, 0.75, 1, 1.25, 1.5, 2] },
+      speed: { selected: 1, options: [0.75, 1, 1.25, 1.5, 2] },
       seekTime: 10,
       keyboard: { focused: true, global: false },
-      tooltips: { controls: true, seek: true },
-      storage: { enabled: false }
+      tooltips: { controls: false, seek: true },
+      storage: { enabled: false },
+      // Avoid extra work that can make playback feel sluggish on mid-range devices.
+      invertTime: false,
+      hideControls: true
     };
   }
 
   function initPreviewVideoPlayer(url) {
     destroyPreviewPlayer();
-    if (!ui.previewVideo || typeof Plyr === "undefined") {
-      if (ui.previewVideo) {
-        ui.previewVideo.controls = true;
-        ui.previewVideo.src = url;
-      }
+    if (!ui.previewVideo) return;
+    // Same-origin API proxy: do not set crossOrigin (avoids CORS preflight / stalled streams).
+    ui.previewVideo.removeAttribute("crossorigin");
+    ui.previewVideo.preload = "metadata";
+    ui.previewVideo.playsInline = true;
+    if (typeof Plyr === "undefined") {
+      ui.previewVideo.controls = true;
+      ui.previewVideo.src = url;
       return;
     }
     ui.previewVideo.controls = false;
@@ -1506,7 +1506,9 @@
         "mute", "volume", "settings", "fullscreen"
       ]),
       fullscreen: { enabled: true, fallback: true, iosNative: true },
-      ratio: null
+      ratio: null,
+      autopause: true,
+      resetOnEnd: false
     });
     const media = previewPlayer.media || ui.previewVideo;
     media.addEventListener("dblclick", onVideoDoubleTap);
@@ -1517,11 +1519,12 @@
 
   function initPreviewAudioPlayer(url) {
     destroyPreviewPlayer();
-    if (!ui.previewAudio || typeof Plyr === "undefined") {
-      if (ui.previewAudio) {
-        ui.previewAudio.controls = true;
-        ui.previewAudio.src = url;
-      }
+    if (!ui.previewAudio) return;
+    ui.previewAudio.removeAttribute("crossorigin");
+    ui.previewAudio.preload = "metadata";
+    if (typeof Plyr === "undefined") {
+      ui.previewAudio.controls = true;
+      ui.previewAudio.src = url;
       return;
     }
     ui.previewAudio.controls = false;
@@ -1534,8 +1537,11 @@
 
   function preview(item) {
     destroyPreviewPlayer();
-    const url = cloudUrl(item.accountId, "preview", item.id);
-    const downloadUrl = cloudUrl(item.accountId, "download", item.id);
+    // Images keep "preview"; video/audio use "download" so the proxy can stream with Range
+    // (preview endpoints are often image-oriented and feel laggy for media).
+    const imageUrl = cloudUrl(item.accountId, "preview", item.id);
+    const mediaUrl = cloudUrl(item.accountId, "download", item.id);
+    const downloadUrl = mediaUrl;
     const category = fileCategory(item);
     const isImage = category === "圖片";
     const isVideo = category === "影片" && isBrowserPlayableVideo(item);
@@ -1555,18 +1561,18 @@
 
     if (isImage) {
       ui.previewImage.alt = item.name;
-      ui.previewImage.src = url;
+      ui.previewImage.src = imageUrl;
       ui.previewMessage.textContent = "";
       resetPreviewZoom();
     } else if (isVideo) {
       ui.previewImage.src = "";
-      ui.previewMessage.textContent = "雙擊畫面左半 −10 秒、右半 +10 秒；拖曳進度條可快速跳轉。";
-      initPreviewVideoPlayer(url);
+      ui.previewMessage.textContent = "雙擊畫面左半 −10 秒、右半 +10 秒；拖曳進度條跳轉。高解析度影片若仍卡頓，請下載後本機播放。";
+      initPreviewVideoPlayer(mediaUrl);
     } else if (isAudio) {
       ui.previewImage.src = "";
       if (ui.previewAudioTitle) ui.previewAudioTitle.textContent = item.name;
       ui.previewMessage.textContent = "可拖曳進度條跳轉；支援倍速播放。";
-      initPreviewAudioPlayer(url);
+      initPreviewAudioPlayer(mediaUrl);
     } else {
       ui.previewImage.src = "";
       if (category === "影片") {
@@ -1574,8 +1580,7 @@
           "此影片格式（如 MKV / RMVB）瀏覽器無法直接解碼播放。請下載後用本機播放器開啟。" +
           " 建議上傳時轉為 MP4 以獲得流暢線上預覽。";
       } else if (category === "音訊") {
-        ui.previewMessage.textContent =
-          "此音訊格式瀏覽器無法直接播放。請下載後用本機播放器開啟。";
+        ui.previewMessage.textContent = "此音訊格式瀏覽器無法直接播放。請下載後用本機播放器開啟。";
       } else {
         ui.previewMessage.textContent = "此檔案類型不支援直接預覽，請下載檔案。";
       }
