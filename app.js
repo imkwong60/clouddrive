@@ -83,6 +83,8 @@
     previewName: $("#previewName"),
     previewStage: $("#previewStage"),
     previewImage: $("#previewImage"),
+    previewVideoWrap: $("#previewVideoWrap"),
+    previewVideo: $("#previewVideo"),
     previewMessage: $("#previewMessage"),
     previewDownload: $("#previewDownload"),
     previewZoomControls: $("#previewZoomControls"),
@@ -116,6 +118,9 @@
     pinch: null,
     drag: null
   };
+  let previewPlayer = null;
+  let videoSeekHintTimer = 0;
+  let videoLastTap = { time: 0, x: 0 };
   let fileDragDepth = 0;
   let accountActionTarget = null;
   let accountPress = null;
@@ -245,19 +250,14 @@
     return providerLabel(account.provider) + " · " + accountDisplayName(account);
   }
 
-  // Use a delimiter that cannot appear in account/file IDs (":" can appear in
-  // synthetic ids like "google:user@example.com", which broke parseSelectionKey).
-  const SELECTION_SEP = "\u001f";
-
   function selectionKey(accountId, fileId) {
-    return String(accountId || "") + SELECTION_SEP + String(fileId || "");
+    return accountId + ":" + fileId;
   }
 
   function parseSelectionKey(key) {
-    const raw = String(key || "");
-    const separator = raw.indexOf(SELECTION_SEP);
+    const separator = String(key || "").indexOf(":");
     if (separator < 0) return { accountId: "", id: "" };
-    return { accountId: raw.slice(0, separator), id: raw.slice(separator + 1) };
+    return { accountId: key.slice(0, separator), id: key.slice(separator + 1) };
   }
 
   function normalizeProviders(raw) {
@@ -386,8 +386,6 @@
   }
 
   function suppressLongPressClick(pointerId) {
-    // Keep suppression active long enough for the synthetic click that follows
-    // pointerup; do not clear early on pointerup (that raced the click event).
     suppressAccountClick = true;
     suppressAccountPointerId = pointerId;
     window.setTimeout(() => {
@@ -683,14 +681,6 @@
       state.nextPageToken = nextTokens;
       state.items = options.more ? state.items.concat(incoming) : incoming;
       state.items.sort(compareItems);
-      // Drop selection entries that are no longer in the loaded list (deleted /
-      // renamed elsewhere, or different folder/search).
-      if (!options.more) {
-        const valid = new Set(state.items.map((item) => selectionKey(item.accountId, item.id)));
-        for (const key of state.selected.keys()) {
-          if (!valid.has(key)) state.selected.delete(key);
-        }
-      }
       try {
         await saveSnapshot(view.viewAccountId, view.folderId, view.search, state.items);
       } catch (error) {
@@ -731,10 +721,6 @@
         if (cached) {
           state.items = cached.items;
           state.nextPageToken = {};
-          const valid = new Set(state.items.map((item) => selectionKey(item.accountId, item.id)));
-          for (const key of state.selected.keys()) {
-            if (!valid.has(key)) state.selected.delete(key);
-          }
           renderItems();
           ui.summary.textContent = "離線快取 · " + state.items.length + " 項";
           ui.summary.hidden = false;
@@ -780,47 +766,6 @@
     let unit = 0;
     while (value >= 1000 && unit < units.length - 1) { value /= 1000; unit += 1; }
     return value.toLocaleString(undefined, { maximumFractionDigits: 1 }) + " " + units[unit];
-  }
-
-  async function computeFolderSize(accountId, folderId, onProgress) {
-    const queue = [folderId];
-    const visited = new Set([String(folderId)]);
-    let total = 0;
-    let files = 0;
-    let folders = 0;
-    let listed = 0;
-    const MAX_ITEMS = 20000;
-    while (queue.length) {
-      const currentId = queue.shift();
-      let pageToken = "";
-      do {
-        const page = await requestAccountList(accountId, currentId, "", pageToken);
-        for (const item of page.items) {
-          listed += 1;
-          if (listed > MAX_ITEMS) {
-            const error = new Error("資料夾項目過多（超過 " + MAX_ITEMS.toLocaleString() + "），已停止計算。");
-            error.partial = { total, files, folders, listed, truncated: true };
-            throw error;
-          }
-          if (item.isFolder) {
-            folders += 1;
-            const id = String(item.id);
-            if (!visited.has(id)) {
-              visited.add(id);
-              queue.push(item.id);
-            }
-          } else {
-            files += 1;
-            total += Number(item.size) || 0;
-          }
-        }
-        if (typeof onProgress === "function") {
-          onProgress({ total, files, folders, listed, pending: queue.length });
-        }
-        pageToken = page.nextPageToken || "";
-      } while (pageToken);
-    }
-    return { total, files, folders, listed, truncated: false };
   }
 
   function formatDate(value) {
@@ -918,23 +863,7 @@
       const sizeCell = document.createElement("td");
       sizeCell.className = "size-cell";
       sizeCell.dataset.label = "大小";
-      const knownSize = Number(item.size);
-      const hasKnownSize = Number.isFinite(knownSize) && knownSize > 0;
-      if (item.isFolder) {
-        if (hasKnownSize) {
-          sizeCell.textContent = formatSize(knownSize);
-          if (item.sizeComputed) {
-            sizeCell.title = "含所有子資料夾內檔案（本機計算）";
-          } else {
-            sizeCell.title = "雲端回報的資料夾大小（若有）";
-          }
-        } else {
-          sizeCell.textContent = "—";
-          sizeCell.title = "資料夾總大小需另外計算";
-        }
-      } else {
-        sizeCell.textContent = formatSize(item.size);
-      }
+      sizeCell.textContent = item.isFolder ? "—" : formatSize(item.size);
 
       const actionCell = document.createElement("td");
       actionCell.className = "action-cell";
@@ -946,13 +875,6 @@
         download.dataset.accountId = item.accountId;
         download.dataset.provider = account.provider || item.provider || "";
         actions.append(download);
-      } else if (!(Number.isFinite(Number(item.size)) && Number(item.size) > 0)) {
-        const calcSize = makeButton("計算大小", "folder-size");
-        calcSize.dataset.id = item.id;
-        calcSize.dataset.accountId = item.accountId;
-        calcSize.dataset.provider = account.provider || item.provider || "";
-        calcSize.title = "加總此資料夾與所有子資料夾內的檔案大小";
-        actions.append(calcSize);
       }
       const rename = makeButton("重新命名", "rename");
       const remove = makeButton("刪除", "delete");
@@ -1090,7 +1012,7 @@
   async function collectFolderDownloadEntries(folder, entries) {
     const rootName = String(folder.name || "資料夾");
     const queue = [{ id: folder.id, accountId: folder.accountId, path: rootName }];
-    const visitedFolders = new Set([selectionKey(folder.accountId, folder.id)]);
+    const visitedFolders = new Set([folder.accountId + ":" + folder.id]);
     let visitedItems = 0;
     entries.push({ isDirectory: true, name: rootName, zipName: rootName + "/" });
     if (entries.length > ZIP_MAX_ENTRIES) {
@@ -1110,7 +1032,7 @@
           }
           const itemName = String(item.name || (item.isFolder ? "未命名資料夾" : "未命名檔案"));
           if (item.isFolder) {
-            const key = selectionKey(item.accountId, item.id);
+            const key = item.accountId + ":" + item.id;
             if (visitedFolders.has(key)) continue;
             visitedFolders.add(key);
             const path = current.path + "/" + itemName;
@@ -1410,69 +1332,6 @@
       }
       return;
     }
-    if (action === "folder-size" && item && item.isFolder) {
-      if (!navigator.onLine) {
-        toast("計算資料夾大小需要網絡連線。", true);
-        return;
-      }
-      if (state.loading || state.uploading || state.downloading) {
-        toast("請先完成目前的讀取／上傳／下載作業。", true);
-        return;
-      }
-      const label = item.name || "資料夾";
-      button.disabled = true;
-      const originalLabel = button.textContent;
-      button.textContent = "計算中…";
-      setNotice("正在計算「" + label + "」的總大小…");
-      try {
-        const result = await computeFolderSize(accountId, item.id, (progress) => {
-          setNotice(
-            "正在計算「" + label + "」… 已掃描 " + progress.listed.toLocaleString() +
-            " 項（檔案 " + progress.files.toLocaleString() +
-            "、資料夾 " + progress.folders.toLocaleString() +
-            "）· 目前 " + formatSize(progress.total)
-          );
-        });
-        item.size = result.total;
-        item.sizeComputed = true;
-        const row = button.closest("tr");
-        const sizeCell = row && row.querySelector(".size-cell");
-        if (sizeCell) {
-          sizeCell.textContent = formatSize(result.total);
-          sizeCell.title = "含所有子資料夾內檔案 · " +
-            result.files.toLocaleString() + " 個檔案 · " +
-            result.folders.toLocaleString() + " 個子資料夾";
-        }
-        button.remove();
-        setNotice("");
-        toast(
-          "「" + label + "」總大小 " + formatSize(result.total) +
-          "（" + result.files.toLocaleString() + " 個檔案）"
-        );
-      } catch (error) {
-        if (error && error.partial) {
-          item.size = error.partial.total;
-          item.sizeComputed = true;
-          const row = button.closest("tr");
-          const sizeCell = row && row.querySelector(".size-cell");
-          if (sizeCell) {
-            sizeCell.textContent = formatSize(error.partial.total) + "+";
-            sizeCell.title = "已截斷的部分加總";
-          }
-          setNotice(error.message, "error");
-          toast(
-            "「" + label + "」部分加總 " + formatSize(error.partial.total) + "（已截斷）",
-            true
-          );
-        } else {
-          setNotice("");
-          toast("無法計算「" + label + "」大小：" + (error && error.message ? error.message : error), true);
-        }
-        button.disabled = false;
-        button.textContent = originalLabel;
-      }
-      return;
-    }
     if (action === "share" && item) {
       if (!window.confirm("建立唯讀公開分享連結？任何持有連結的人都可以檢視「" + item.name + "」。")) return;
       try {
@@ -1529,17 +1388,149 @@
     }
   }
 
+  function isBrowserPlayableVideo(item) {
+    if (!item || item.isFolder) return false;
+    const mime = (item.mimeType || "").toLowerCase();
+    const name = String(item.name || "").toLowerCase();
+    const extensionMatch = name.match(/\.([^.]+)$/);
+    const ext = extensionMatch ? extensionMatch[1] : "";
+    if (mime === "video/mp4" || mime === "video/webm" || mime === "video/ogg" || mime === "video/quicktime") return true;
+    if (["mp4", "m4v", "webm", "ogv", "ogg"].includes(ext)) return true;
+    if (ext === "mov" || mime === "video/quicktime") return true;
+    return false;
+  }
+
+  function destroyPreviewPlayer() {
+    if (previewPlayer) {
+      try {
+        previewPlayer.destroy();
+      } catch (error) {
+        console.warn("Could not destroy video player:", error);
+      }
+      previewPlayer = null;
+    }
+    if (ui.previewVideo) {
+      ui.previewVideo.pause();
+      ui.previewVideo.removeAttribute("src");
+      ui.previewVideo.load();
+    }
+    window.clearTimeout(videoSeekHintTimer);
+    videoLastTap = { time: 0, x: 0 };
+  }
+
+  function showVideoSeekHint(deltaSeconds) {
+    if (!ui.previewVideoWrap) return;
+    let hint = ui.previewVideoWrap.querySelector(".preview-seek-hint");
+    if (!hint) {
+      hint = document.createElement("div");
+      hint.className = "preview-seek-hint";
+      ui.previewVideoWrap.append(hint);
+    }
+    const sign = deltaSeconds > 0 ? "+" : "";
+    hint.textContent = sign + deltaSeconds + " 秒";
+    hint.classList.add("visible");
+    window.clearTimeout(videoSeekHintTimer);
+    videoSeekHintTimer = window.setTimeout(() => hint.classList.remove("visible"), 650);
+  }
+
+  function seekPreviewVideo(deltaSeconds) {
+    const video = ui.previewVideo;
+    if (!video || !Number.isFinite(video.duration) || video.duration <= 0) return;
+    const next = Math.max(0, Math.min(video.duration, video.currentTime + deltaSeconds));
+    video.currentTime = next;
+    if (previewPlayer) previewPlayer.currentTime = next;
+    showVideoSeekHint(deltaSeconds);
+  }
+
+  function onVideoDoubleTap(event) {
+    if (event.button != null && event.button !== 0) return;
+    const now = Date.now();
+    const x = event.clientX != null ? event.clientX : (event.changedTouches && event.changedTouches[0] ? event.changedTouches[0].clientX : 0);
+    const isDouble = now - videoLastTap.time < 320 && Math.abs(x - videoLastTap.x) < 80;
+    videoLastTap = { time: now, x };
+    if (!isDouble) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const rect = ui.previewVideoWrap.getBoundingClientRect();
+    const mid = rect.left + rect.width / 2;
+    seekPreviewVideo(x < mid ? -10 : 10);
+  }
+
+  function initPreviewPlayer(url) {
+    destroyPreviewPlayer();
+    if (!ui.previewVideo || typeof Plyr === "undefined") {
+      ui.previewVideo.controls = true;
+      ui.previewVideo.src = url;
+      return;
+    }
+    ui.previewVideo.controls = false;
+    ui.previewVideo.src = url;
+    previewPlayer = new Plyr(ui.previewVideo, {
+      controls: [
+        "play-large",
+        "play",
+        "progress",
+        "current-time",
+        "duration",
+        "mute",
+        "volume",
+        "settings",
+        "fullscreen"
+      ],
+      settings: ["speed"],
+      speed: { selected: 1, options: [0.5, 0.75, 1, 1.25, 1.5, 2] },
+      seekTime: 10,
+      keyboard: { focused: true, global: false },
+      tooltips: { controls: true, seek: true },
+      fullscreen: { enabled: true, fallback: true, iosNative: true },
+      ratio: null,
+      storage: { enabled: false }
+    });
+    const media = previewPlayer.media || ui.previewVideo;
+    media.addEventListener("dblclick", onVideoDoubleTap);
+    media.addEventListener("pointerup", (event) => {
+      if (event.pointerType === "touch") onVideoDoubleTap(event);
+    });
+  }
+
   function preview(item) {
+    destroyPreviewPlayer();
     const url = cloudUrl(item.accountId, "preview", item.id);
+    const downloadUrl = cloudUrl(item.accountId, "download", item.id);
+    const category = fileCategory(item);
+    const isImage = category === "圖片";
+    const isVideo = category === "影片" && isBrowserPlayableVideo(item);
+
     ui.previewName.textContent = item.name;
-    ui.previewDownload.href = cloudUrl(item.accountId, "download", item.id);
-    ui.previewImage.hidden = fileCategory(item) !== "圖片";
-    ui.previewStage.hidden = ui.previewImage.hidden;
-    ui.previewImage.alt = item.name;
-    ui.previewImage.src = ui.previewImage.hidden ? "" : url;
-    ui.previewMessage.textContent = ui.previewImage.hidden ? "此檔案類型不支援直接預覽，請下載檔案。" : "";
-    ui.previewZoomControls.hidden = ui.previewImage.hidden;
-    resetPreviewZoom();
+    ui.previewDownload.href = downloadUrl;
+    ui.previewDownload.download = item.name || "";
+
+    ui.previewImage.hidden = !isImage;
+    ui.previewVideoWrap.hidden = !isVideo;
+    ui.previewStage.hidden = !(isImage || isVideo);
+    ui.previewStage.classList.toggle("is-video", isVideo);
+    ui.previewZoomControls.hidden = !isImage;
+
+    if (isImage) {
+      ui.previewImage.alt = item.name;
+      ui.previewImage.src = url;
+      ui.previewMessage.textContent = "";
+      resetPreviewZoom();
+    } else if (isVideo) {
+      ui.previewImage.src = "";
+      ui.previewMessage.textContent = "雙擊畫面左半 −10 秒、右半 +10 秒；拖曳進度條可快速跳轉。";
+      initPreviewPlayer(url);
+    } else {
+      ui.previewImage.src = "";
+      if (category === "影片") {
+        ui.previewMessage.textContent =
+          "此影片格式（如 MKV / RMVB）瀏覽器無法直接解碼播放。請下載後用本機播放器開啟。" +
+          " 建議上傳時轉為 MP4 以獲得流暢線上預覽。";
+      } else {
+        ui.previewMessage.textContent = "此檔案類型不支援直接預覽，請下載檔案。";
+      }
+    }
+
     ui.preview.showModal();
   }
 
@@ -1592,6 +1583,7 @@
   }
 
   function onPreviewPointerDown(event) {
+    if (ui.previewStage.classList.contains("is-video") || ui.previewImage.hidden) return;
     if (event.pointerType === "mouse" && event.button !== 0) return;
     ui.previewStage.setPointerCapture(event.pointerId);
     previewZoom.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -2440,11 +2432,14 @@
         window.clearTimeout(accountPress.timer);
         accountPress = null;
       }
-      // Intentionally do not clear suppressAccountClick here. Clearing on
-      // pointerup (even with setTimeout 0) races the subsequent click event
-      // in some browsers, so a long-press that opens account actions would
-      // also switch the active account. Suppression expires after 1000ms or
-      // is consumed once by the provider-list click handler.
+      if (suppressAccountPointerId === event.pointerId) {
+        window.setTimeout(() => {
+          if (suppressAccountPointerId === event.pointerId) {
+            suppressAccountClick = false;
+            suppressAccountPointerId = null;
+          }
+        }, 0);
+      }
     });
   }
   ui.providerList.addEventListener("contextmenu", (event) => {
@@ -2656,6 +2651,9 @@
   ui.zoomReset.addEventListener("click", resetPreviewZoom);
   ui.preview.addEventListener("close", () => {
     resetPreviewZoom();
+    destroyPreviewPlayer();
+    ui.previewStage.classList.remove("is-video");
+    if (ui.previewVideoWrap) ui.previewVideoWrap.hidden = true;
   });
   document.addEventListener("gesturestart", (event) => {
     if (event.cancelable) event.preventDefault();
