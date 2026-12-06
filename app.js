@@ -83,11 +83,6 @@
     previewName: $("#previewName"),
     previewStage: $("#previewStage"),
     previewImage: $("#previewImage"),
-    previewVideoWrap: $("#previewVideoWrap"),
-    previewVideo: $("#previewVideo"),
-    previewAudioWrap: $("#previewAudioWrap"),
-    previewAudio: $("#previewAudio"),
-    previewAudioTitle: $("#previewAudioTitle"),
     previewMessage: $("#previewMessage"),
     previewDownload: $("#previewDownload"),
     previewZoomControls: $("#previewZoomControls"),
@@ -121,9 +116,6 @@
     pinch: null,
     drag: null
   };
-  let previewPlayer = null;
-  let videoSeekHintTimer = 0;
-  let videoLastTap = { time: 0, x: 0 };
   let fileDragDepth = 0;
   let accountActionTarget = null;
   let accountPress = null;
@@ -962,6 +954,9 @@
       toast("離線時無法下載雲端檔案。", true);
       return;
     }
+    toast(entries.length > 1
+      ? "正在向雲端索取 " + entries.length + " 個檔案…大檔可能需等待數秒才會出現下載。"
+      : "正在向雲端索取檔案…大檔可能需等待數秒才會出現下載。");
     for (const entry of entries) {
       const link = document.createElement("a");
       link.href = cloudUrl(entry.accountId, "download", entry.id);
@@ -970,9 +965,12 @@
       link.click();
       link.remove();
     }
-    toast(entries.length > 1
-      ? "已送出 " + entries.length + " 個下載要求；如瀏覽器詢問，請允許多個下載。"
-      : "已開始下載。");
+    if (entries.length > 1) {
+      // Browsers often block subsequent downloads; remind after the first click burst.
+      window.setTimeout(() => {
+        toast("已送出 " + entries.length + " 個下載要求；如瀏覽器詢問，請允許多個下載。");
+      }, 800);
+    }
   }
 
   async function fetchDownloadFile(entry, downloadedBytes, onProgress) {
@@ -1391,201 +1389,17 @@
     }
   }
 
-  function isBrowserPlayableVideo(item) {
-    if (!item || item.isFolder) return false;
-    const mime = (item.mimeType || "").toLowerCase();
-    const name = String(item.name || "").toLowerCase();
-    const extensionMatch = name.match(/\.([^.]+)$/);
-    const ext = extensionMatch ? extensionMatch[1] : "";
-    if (mime === "video/mp4" || mime === "video/webm" || mime === "video/ogg" || mime === "video/quicktime") return true;
-    if (["mp4", "m4v", "webm", "ogv", "ogg", "mov"].includes(ext)) return true;
-    return false;
-  }
-
-  function isBrowserPlayableAudio(item) {
-    if (!item || item.isFolder) return false;
-    const mime = (item.mimeType || "").toLowerCase();
-    const name = String(item.name || "").toLowerCase();
-    const extensionMatch = name.match(/\.([^.]+)$/);
-    const ext = extensionMatch ? extensionMatch[1] : "";
-    if (mime.startsWith("audio/") && /mp3|mpeg|mp4|aac|m4a|ogg|opus|wav|wave|flac|x-m4a|x-wav/.test(mime)) return true;
-    return ["mp3", "m4a", "aac", "ogg", "opus", "wav", "flac", "oga"].includes(ext);
-  }
-
-  function destroyPreviewPlayer() {
-    if (previewPlayer) {
-      try { previewPlayer.destroy(); } catch (error) {
-        console.warn("Could not destroy media player:", error);
-      }
-      previewPlayer = null;
-    }
-    if (ui.previewVideo) {
-      ui.previewVideo.pause();
-      ui.previewVideo.removeAttribute("src");
-      ui.previewVideo.load();
-    }
-    if (ui.previewAudio) {
-      ui.previewAudio.pause();
-      ui.previewAudio.removeAttribute("src");
-      ui.previewAudio.load();
-    }
-    window.clearTimeout(videoSeekHintTimer);
-    videoLastTap = { time: 0, x: 0 };
-  }
-
-  function showVideoSeekHint(deltaSeconds) {
-    if (!ui.previewVideoWrap) return;
-    let hint = ui.previewVideoWrap.querySelector(".preview-seek-hint");
-    if (!hint) {
-      hint = document.createElement("div");
-      hint.className = "preview-seek-hint";
-      ui.previewVideoWrap.append(hint);
-    }
-    const sign = deltaSeconds > 0 ? "+" : "";
-    hint.textContent = sign + deltaSeconds + " 秒";
-    hint.classList.add("visible");
-    window.clearTimeout(videoSeekHintTimer);
-    videoSeekHintTimer = window.setTimeout(() => hint.classList.remove("visible"), 650);
-  }
-
-  function seekPreviewVideo(deltaSeconds) {
-    const video = ui.previewVideo;
-    if (!video || !Number.isFinite(video.duration) || video.duration <= 0) return;
-    const next = Math.max(0, Math.min(video.duration, video.currentTime + deltaSeconds));
-    video.currentTime = next;
-    if (previewPlayer) previewPlayer.currentTime = next;
-    showVideoSeekHint(deltaSeconds);
-  }
-
-  function onVideoDoubleTap(event) {
-    if (event.button != null && event.button !== 0) return;
-    const now = Date.now();
-    const x = event.clientX != null ? event.clientX : (event.changedTouches && event.changedTouches[0] ? event.changedTouches[0].clientX : 0);
-    const isDouble = now - videoLastTap.time < 320 && Math.abs(x - videoLastTap.x) < 80;
-    videoLastTap = { time: now, x };
-    if (!isDouble) return;
-    event.preventDefault();
-    event.stopPropagation();
-    const rect = ui.previewVideoWrap.getBoundingClientRect();
-    const mid = rect.left + rect.width / 2;
-    seekPreviewVideo(x < mid ? -10 : 10);
-  }
-
-  function plyrBaseOptions(extraControls) {
-    return {
-      controls: extraControls,
-      settings: ["speed"],
-      speed: { selected: 1, options: [0.75, 1, 1.25, 1.5, 2] },
-      seekTime: 10,
-      keyboard: { focused: true, global: false },
-      tooltips: { controls: false, seek: true },
-      storage: { enabled: false },
-      // Avoid extra work that can make playback feel sluggish on mid-range devices.
-      invertTime: false,
-      hideControls: true
-    };
-  }
-
-  function initPreviewVideoPlayer(url) {
-    destroyPreviewPlayer();
-    if (!ui.previewVideo) return;
-    // Same-origin API proxy: do not set crossOrigin (avoids CORS preflight / stalled streams).
-    ui.previewVideo.removeAttribute("crossorigin");
-    ui.previewVideo.preload = "metadata";
-    ui.previewVideo.playsInline = true;
-    if (typeof Plyr === "undefined") {
-      ui.previewVideo.controls = true;
-      ui.previewVideo.src = url;
-      return;
-    }
-    ui.previewVideo.controls = false;
-    ui.previewVideo.src = url;
-    previewPlayer = new Plyr(ui.previewVideo, {
-      ...plyrBaseOptions([
-        "play-large", "play", "progress", "current-time", "duration",
-        "mute", "volume", "settings", "fullscreen"
-      ]),
-      fullscreen: { enabled: true, fallback: true, iosNative: true },
-      ratio: null,
-      autopause: true,
-      resetOnEnd: false
-    });
-    const media = previewPlayer.media || ui.previewVideo;
-    media.addEventListener("dblclick", onVideoDoubleTap);
-    media.addEventListener("pointerup", (event) => {
-      if (event.pointerType === "touch") onVideoDoubleTap(event);
-    });
-  }
-
-  function initPreviewAudioPlayer(url) {
-    destroyPreviewPlayer();
-    if (!ui.previewAudio) return;
-    ui.previewAudio.removeAttribute("crossorigin");
-    ui.previewAudio.preload = "metadata";
-    if (typeof Plyr === "undefined") {
-      ui.previewAudio.controls = true;
-      ui.previewAudio.src = url;
-      return;
-    }
-    ui.previewAudio.controls = false;
-    ui.previewAudio.src = url;
-    previewPlayer = new Plyr(ui.previewAudio, plyrBaseOptions([
-      "play-large", "play", "progress", "current-time", "duration",
-      "mute", "volume", "settings"
-    ]));
-  }
-
   function preview(item) {
-    destroyPreviewPlayer();
-    // Images keep "preview"; video/audio use "download" so the proxy can stream with Range
-    // (preview endpoints are often image-oriented and feel laggy for media).
-    const imageUrl = cloudUrl(item.accountId, "preview", item.id);
-    const mediaUrl = cloudUrl(item.accountId, "download", item.id);
-    const downloadUrl = mediaUrl;
-    const category = fileCategory(item);
-    const isImage = category === "圖片";
-    const isVideo = category === "影片" && isBrowserPlayableVideo(item);
-    const isAudio = category === "音訊" && isBrowserPlayableAudio(item);
-
+    const url = cloudUrl(item.accountId, "preview", item.id);
     ui.previewName.textContent = item.name;
-    ui.previewDownload.href = downloadUrl;
-    ui.previewDownload.download = item.name || "";
-
-    ui.previewImage.hidden = !isImage;
-    if (ui.previewVideoWrap) ui.previewVideoWrap.hidden = !isVideo;
-    if (ui.previewAudioWrap) ui.previewAudioWrap.hidden = !isAudio;
-    ui.previewStage.hidden = !(isImage || isVideo || isAudio);
-    ui.previewStage.classList.toggle("is-video", isVideo);
-    ui.previewStage.classList.toggle("is-audio", isAudio);
-    ui.previewZoomControls.hidden = !isImage;
-
-    if (isImage) {
-      ui.previewImage.alt = item.name;
-      ui.previewImage.src = imageUrl;
-      ui.previewMessage.textContent = "";
-      resetPreviewZoom();
-    } else if (isVideo) {
-      ui.previewImage.src = "";
-      ui.previewMessage.textContent = "雙擊畫面左半 −10 秒、右半 +10 秒；拖曳進度條跳轉。高解析度影片若仍卡頓，請下載後本機播放。";
-      initPreviewVideoPlayer(mediaUrl);
-    } else if (isAudio) {
-      ui.previewImage.src = "";
-      if (ui.previewAudioTitle) ui.previewAudioTitle.textContent = item.name;
-      ui.previewMessage.textContent = "可拖曳進度條跳轉；支援倍速播放。";
-      initPreviewAudioPlayer(mediaUrl);
-    } else {
-      ui.previewImage.src = "";
-      if (category === "影片") {
-        ui.previewMessage.textContent =
-          "此影片格式（如 MKV / RMVB）瀏覽器無法直接解碼播放。請下載後用本機播放器開啟。" +
-          " 建議上傳時轉為 MP4 以獲得流暢線上預覽。";
-      } else if (category === "音訊") {
-        ui.previewMessage.textContent = "此音訊格式瀏覽器無法直接播放。請下載後用本機播放器開啟。";
-      } else {
-        ui.previewMessage.textContent = "此檔案類型不支援直接預覽，請下載檔案。";
-      }
-    }
-
+    ui.previewDownload.href = cloudUrl(item.accountId, "download", item.id);
+    ui.previewImage.hidden = fileCategory(item) !== "圖片";
+    ui.previewStage.hidden = ui.previewImage.hidden;
+    ui.previewImage.alt = item.name;
+    ui.previewImage.src = ui.previewImage.hidden ? "" : url;
+    ui.previewMessage.textContent = ui.previewImage.hidden ? "此檔案類型不支援直接預覽，請下載檔案。" : "";
+    ui.previewZoomControls.hidden = ui.previewImage.hidden;
+    resetPreviewZoom();
     ui.preview.showModal();
   }
 
@@ -1638,7 +1452,6 @@
   }
 
   function onPreviewPointerDown(event) {
-    if (ui.previewStage.classList.contains("is-video") || ui.previewStage.classList.contains("is-audio") || ui.previewImage.hidden) return;
     if (event.pointerType === "mouse" && event.button !== 0) return;
     ui.previewStage.setPointerCapture(event.pointerId);
     previewZoom.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -2692,6 +2505,13 @@
       toast("無法自動複製，請手動複製已選取的連結。");
     }
   });
+  ui.previewDownload.addEventListener("click", () => {
+    if (!navigator.onLine) {
+      toast("離線時無法下載雲端檔案。", true);
+      return;
+    }
+    toast("正在向雲端索取檔案…大檔可能需等待數秒才會出現下載。");
+  });
   ui.previewStage.addEventListener("pointerdown", onPreviewPointerDown);
   ui.previewStage.addEventListener("pointermove", onPreviewPointerMove);
   ui.previewStage.addEventListener("pointerup", onPreviewPointerUp);
@@ -2706,10 +2526,6 @@
   ui.zoomReset.addEventListener("click", resetPreviewZoom);
   ui.preview.addEventListener("close", () => {
     resetPreviewZoom();
-    destroyPreviewPlayer();
-    ui.previewStage.classList.remove("is-video", "is-audio");
-    if (ui.previewVideoWrap) ui.previewVideoWrap.hidden = true;
-    if (ui.previewAudioWrap) ui.previewAudioWrap.hidden = true;
   });
   document.addEventListener("gesturestart", (event) => {
     if (event.cancelable) event.preventDefault();
