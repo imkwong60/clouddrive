@@ -85,6 +85,9 @@
     previewImage: $("#previewImage"),
     previewVideoWrap: $("#previewVideoWrap"),
     previewVideo: $("#previewVideo"),
+    previewAudioWrap: $("#previewAudioWrap"),
+    previewAudio: $("#previewAudio"),
+    previewAudioTitle: $("#previewAudioTitle"),
     previewMessage: $("#previewMessage"),
     previewDownload: $("#previewDownload"),
     previewZoomControls: $("#previewZoomControls"),
@@ -1396,8 +1399,21 @@
     const ext = extensionMatch ? extensionMatch[1] : "";
     if (mime === "video/mp4" || mime === "video/webm" || mime === "video/ogg" || mime === "video/quicktime") return true;
     if (["mp4", "m4v", "webm", "ogv", "ogg"].includes(ext)) return true;
-    if (ext === "mov" || mime === "video/quicktime") return true;
+    if (ext === "mov") return true;
     return false;
+  }
+
+  function isBrowserPlayableAudio(item) {
+    if (!item || item.isFolder) return false;
+    const mime = (item.mimeType || "").toLowerCase();
+    const name = String(item.name || "").toLowerCase();
+    const extensionMatch = name.match(/\.([^.]+)$/);
+    const ext = extensionMatch ? extensionMatch[1] : "";
+    if (mime.startsWith("audio/")) {
+      // Most common browser-decodable audio types
+      if (/mp3|mpeg|mp4|aac|m4a|ogg|opus|wav|wave|flac|x-m4a|x-wav/.test(mime)) return true;
+    }
+    return ["mp3", "m4a", "aac", "ogg", "opus", "wav", "flac", "oga"].includes(ext);
   }
 
   function destroyPreviewPlayer() {
@@ -1405,7 +1421,7 @@
       try {
         previewPlayer.destroy();
       } catch (error) {
-        console.warn("Could not destroy video player:", error);
+        console.warn("Could not destroy media player:", error);
       }
       previewPlayer = null;
     }
@@ -1413,6 +1429,11 @@
       ui.previewVideo.pause();
       ui.previewVideo.removeAttribute("src");
       ui.previewVideo.load();
+    }
+    if (ui.previewAudio) {
+      ui.previewAudio.pause();
+      ui.previewAudio.removeAttribute("src");
+      ui.previewAudio.load();
     }
     window.clearTimeout(videoSeekHintTimer);
     videoLastTap = { time: 0, x: 0 };
@@ -1456,41 +1477,59 @@
     seekPreviewVideo(x < mid ? -10 : 10);
   }
 
-  function initPreviewPlayer(url) {
-    destroyPreviewPlayer();
-    if (!ui.previewVideo || typeof Plyr === "undefined") {
-      ui.previewVideo.controls = true;
-      ui.previewVideo.src = url;
-      return;
-    }
-    ui.previewVideo.controls = false;
-    ui.previewVideo.src = url;
-    previewPlayer = new Plyr(ui.previewVideo, {
-      controls: [
-        "play-large",
-        "play",
-        "progress",
-        "current-time",
-        "duration",
-        "mute",
-        "volume",
-        "settings",
-        "fullscreen"
-      ],
+  function plyrBaseOptions(extraControls) {
+    return {
+      controls: extraControls,
       settings: ["speed"],
       speed: { selected: 1, options: [0.5, 0.75, 1, 1.25, 1.5, 2] },
       seekTime: 10,
       keyboard: { focused: true, global: false },
       tooltips: { controls: true, seek: true },
-      fullscreen: { enabled: true, fallback: true, iosNative: true },
-      ratio: null,
       storage: { enabled: false }
+    };
+  }
+
+  function initPreviewVideoPlayer(url) {
+    destroyPreviewPlayer();
+    if (!ui.previewVideo || typeof Plyr === "undefined") {
+      if (ui.previewVideo) {
+        ui.previewVideo.controls = true;
+        ui.previewVideo.src = url;
+      }
+      return;
+    }
+    ui.previewVideo.controls = false;
+    ui.previewVideo.src = url;
+    previewPlayer = new Plyr(ui.previewVideo, {
+      ...plyrBaseOptions([
+        "play-large", "play", "progress", "current-time", "duration",
+        "mute", "volume", "settings", "fullscreen"
+      ]),
+      fullscreen: { enabled: true, fallback: true, iosNative: true },
+      ratio: null
     });
     const media = previewPlayer.media || ui.previewVideo;
     media.addEventListener("dblclick", onVideoDoubleTap);
     media.addEventListener("pointerup", (event) => {
       if (event.pointerType === "touch") onVideoDoubleTap(event);
     });
+  }
+
+  function initPreviewAudioPlayer(url) {
+    destroyPreviewPlayer();
+    if (!ui.previewAudio || typeof Plyr === "undefined") {
+      if (ui.previewAudio) {
+        ui.previewAudio.controls = true;
+        ui.previewAudio.src = url;
+      }
+      return;
+    }
+    ui.previewAudio.controls = false;
+    ui.previewAudio.src = url;
+    previewPlayer = new Plyr(ui.previewAudio, plyrBaseOptions([
+      "play-large", "play", "progress", "current-time", "duration",
+      "mute", "volume", "settings"
+    ]));
   }
 
   function preview(item) {
@@ -1500,15 +1539,18 @@
     const category = fileCategory(item);
     const isImage = category === "圖片";
     const isVideo = category === "影片" && isBrowserPlayableVideo(item);
+    const isAudio = category === "音訊" && isBrowserPlayableAudio(item);
 
     ui.previewName.textContent = item.name;
     ui.previewDownload.href = downloadUrl;
     ui.previewDownload.download = item.name || "";
 
     ui.previewImage.hidden = !isImage;
-    ui.previewVideoWrap.hidden = !isVideo;
-    ui.previewStage.hidden = !(isImage || isVideo);
+    if (ui.previewVideoWrap) ui.previewVideoWrap.hidden = !isVideo;
+    if (ui.previewAudioWrap) ui.previewAudioWrap.hidden = !isAudio;
+    ui.previewStage.hidden = !(isImage || isVideo || isAudio);
     ui.previewStage.classList.toggle("is-video", isVideo);
+    ui.previewStage.classList.toggle("is-audio", isAudio);
     ui.previewZoomControls.hidden = !isImage;
 
     if (isImage) {
@@ -1519,13 +1561,21 @@
     } else if (isVideo) {
       ui.previewImage.src = "";
       ui.previewMessage.textContent = "雙擊畫面左半 −10 秒、右半 +10 秒；拖曳進度條可快速跳轉。";
-      initPreviewPlayer(url);
+      initPreviewVideoPlayer(url);
+    } else if (isAudio) {
+      ui.previewImage.src = "";
+      if (ui.previewAudioTitle) ui.previewAudioTitle.textContent = item.name;
+      ui.previewMessage.textContent = "可拖曳進度條跳轉；支援倍速播放。";
+      initPreviewAudioPlayer(url);
     } else {
       ui.previewImage.src = "";
       if (category === "影片") {
         ui.previewMessage.textContent =
           "此影片格式（如 MKV / RMVB）瀏覽器無法直接解碼播放。請下載後用本機播放器開啟。" +
           " 建議上傳時轉為 MP4 以獲得流暢線上預覽。";
+      } else if (category === "音訊") {
+        ui.previewMessage.textContent =
+          "此音訊格式瀏覽器無法直接播放。請下載後用本機播放器開啟。";
       } else {
         ui.previewMessage.textContent = "此檔案類型不支援直接預覽，請下載檔案。";
       }
@@ -1583,7 +1633,7 @@
   }
 
   function onPreviewPointerDown(event) {
-    if (ui.previewStage.classList.contains("is-video") || ui.previewImage.hidden) return;
+    if (ui.previewStage.classList.contains("is-video") || ui.previewStage.classList.contains("is-audio") || ui.previewImage.hidden) return;
     if (event.pointerType === "mouse" && event.button !== 0) return;
     ui.previewStage.setPointerCapture(event.pointerId);
     previewZoom.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -2652,8 +2702,9 @@
   ui.preview.addEventListener("close", () => {
     resetPreviewZoom();
     destroyPreviewPlayer();
-    ui.previewStage.classList.remove("is-video");
+    ui.previewStage.classList.remove("is-video", "is-audio");
     if (ui.previewVideoWrap) ui.previewVideoWrap.hidden = true;
+    if (ui.previewAudioWrap) ui.previewAudioWrap.hidden = true;
   });
   document.addEventListener("gesturestart", (event) => {
     if (event.cancelable) event.preventDefault();
