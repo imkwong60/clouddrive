@@ -44,12 +44,25 @@ button { cursor: pointer; }
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  flex-wrap: wrap;
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
   gap: 8px;
   margin-left: auto;
+  min-width: 0;
 }
-.upload-provider-select { min-width: 135px; max-width: 220px; color: #43516a; cursor: pointer; }
-.toolbar-upload .button-primary { box-shadow: 0 4px 12px #496bea24; }
+.upload-provider-select {
+  min-width: 200px;
+  max-width: min(360px, 36vw);
+  width: max-content;
+  color: #43516a;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.toolbar-upload .button-primary {
+  flex: 0 0 auto;
+  box-shadow: 0 4px 12px #496bea24;
+}
 .button { min-height: 38px; border: 1px solid transparent; border-radius: 9px; padding: 0 14px; font-size: 12px; font-weight: 650; }
 .button:disabled { cursor: not-allowed; opacity: .48; }
 .button-primary { color: #fff; background: #496bea; box-shadow: 0 5px 13px #496bea2b; }
@@ -163,6 +176,7 @@ dialog#downloadOptionsDialog { overflow: auto; }
   .topbar-first-row { display: flex; flex-wrap: wrap; }
   .provider-list { flex: 1 1 440px; width: auto; }
   .row-actions button, .row-actions a { padding-inline: 3px; }
+  .upload-provider-select { max-width: min(280px, 42vw); }
 }
 @media (max-width: 680px) {
   .search input, .upload-folder-fields input, .share-link-row input { font-size: 16px; }
@@ -179,24 +193,36 @@ dialog#downloadOptionsDialog { overflow: auto; }
   .provider-button small { max-width: 100%; font-size: 9px; }
   .provider-button .storage-info { font-size: 9px; }
   .provider-mark { flex-basis: 25px; width: 25px; height: 25px; font-size: 12px; }
-  .upload-provider-select { min-width: 0; flex: 1 1 auto; }
   .button { min-height: 35px; padding-inline: 10px; font-size: 11px; }
   .workspace-heading { padding: 13px; }
-  .toolbar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .toolbar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; justify-content: stretch; }
   .toolbar .search { grid-column: span 2; width: 100%; max-width: none; min-width: 0; }
   .search input { width: 100%; min-width: 0; }
-  .toolbar { justify-content: stretch; }
   .toolbar .button { width: 100%; min-width: 0; padding: 0 4px; }
   .toolbar .icon-button { width: 36px; justify-self: center; padding: 0; }
   .toolbar .navigation-actions { grid-column: span 2; justify-content: flex-end; }
   .toolbar-upload {
     grid-column: 1 / -1;
-    width: 100%;
     margin-left: 0;
-    display: flex;
-    gap: 7px;
+    margin-top: 2px;
+    width: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
   }
-  .toolbar-upload .button { flex: 1 1 auto; width: auto; }
+  .toolbar-upload .upload-provider-select {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    height: 36px;
+  }
+  .toolbar-upload .button-primary {
+    width: auto;
+    min-width: 7.5rem;
+    padding-inline: 12px;
+    white-space: nowrap;
+  }
   .file-table-wrap { min-height: 240px; overflow: visible; }
   table { width: 100%; min-width: 0; border-collapse: separate; border-spacing: 0; }
   thead { display: none; }
