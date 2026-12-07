@@ -168,9 +168,39 @@ input[type="checkbox"] { accent-color: #496bea; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .table-footer { min-height: 48px; justify-content: space-between; padding: 0 20px; border-top: 1px solid #edf0f5; color: #8792a6; font-size: 10px; }
 footer { padding: 20px 2px 0; color: #9aa4b4; font-size: 10px; }
-.toast-region { position: fixed; right: 18px; bottom: 18px; z-index: 4; display: grid; gap: 8px; }
-.toast { max-width: min(390px, calc(100vw - 36px)); border: 1px solid #e6eaf1; border-radius: 10px; padding: 12px 15px; color: #33415a; background: #fff; box-shadow: 0 8px 28px #1e2d451a; font-size: 12px; }
-.toast.error { color: #9e3a42; }
+.toast-region {
+  position: fixed;
+  right: 18px;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  z-index: 6;
+  display: grid;
+  gap: 8px;
+  pointer-events: none;
+}
+.toast {
+  max-width: min(390px, calc(100vw - 36px));
+  border: 1px solid #e6eaf1;
+  border-radius: 12px;
+  padding: 12px 15px;
+  color: #33415a;
+  background: #ffffffe6;
+  box-shadow: 0 10px 32px #1e2d451f;
+  font-size: 13px;
+  line-height: 1.45;
+  pointer-events: auto;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  animation: toast-in .22s ease-out;
+}
+.toast.error {
+  color: #9e3a42;
+  border-color: #f0d0d3;
+  background: #fff8f8f0;
+}
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(8px) scale(.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
 .scroll-top-button {
   display: none;
   position: fixed;
@@ -259,6 +289,20 @@ dialog#downloadOptionsDialog { overflow: auto; }
   .scroll-top-button {
     display: grid;
     place-items: center;
+  }
+  .toast-region {
+    left: 16px;
+    right: 16px;
+    bottom: max(20px, calc(12px + env(safe-area-inset-bottom)));
+    justify-items: stretch;
+  }
+  .toast {
+    max-width: none;
+    width: 100%;
+    border-radius: 14px;
+    padding: 13px 16px;
+    font-size: 14px;
+    text-align: center;
   }
   .search input, .upload-folder-fields input, .share-link-row input { font-size: 16px; }
   .main { padding: 18px 13px 20px; }
