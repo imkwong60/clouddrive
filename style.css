@@ -296,19 +296,30 @@ dialog#downloadOptionsDialog { overflow: auto; }
 .preview-actions > a { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 .dialog-close { float: none; }
 /* Word / Excel 預覽 */
-.preview-stage.media-doc { background: #fff; touch-action: auto; user-select: text; align-items: stretch; justify-items: stretch; }
+.preview-stage.media-doc { position: relative; background: #fff; touch-action: auto; user-select: text; }
 .preview-stage.media-doc > img, .preview-stage.media-doc > video, .preview-stage.media-doc > audio, .preview-stage.media-doc > .preview-pdf { display: none !important; }
-.preview-office { width: 100%; height: 100%; min-height: 0; border: 0; background: #fff; }
+/* 以絕對定位填滿視窗：不依賴百分比高度，手機上才一定有固定高度可捲動 */
+.preview-office { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; }
 .preview-office[hidden] { display: none !important; }
 .preview-sheet { display: flex; flex-direction: column; }
 .preview-sheet[hidden] { display: none !important; }
-.sheet-tabs { display: flex; flex: 0 0 auto; gap: 4px; overflow-x: auto; padding: 6px 8px 0; background: #edf0f5; border-bottom: 1px solid #d9dfe9; }
+.sheet-tabs { touch-action: pan-x; display: flex; flex: 0 0 auto; gap: 4px; overflow-x: auto; padding: 6px 8px 0; background: #edf0f5; border-bottom: 1px solid #d9dfe9; }
 .sheet-tabs[hidden] { display: none; }
 .sheet-tab { flex: 0 0 auto; max-width: 180px; overflow: hidden; padding: 6px 12px; border: 1px solid transparent; border-radius: 8px 8px 0 0; background: transparent; color: #43516a; font: inherit; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .sheet-tab[aria-selected="true"] { border-color: #d9dfe9; border-bottom-color: #fff; background: #fff; color: #17243b; font-weight: 600; }
-.sheet-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch; }
-.sheet-table { border-collapse: collapse; font-size: 12px; color: #17243b; }
-.sheet-table td, .sheet-table th { max-width: 320px; padding: 4px 8px; border: 1px solid #e0e5ed; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sheet-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-x pan-y; }
+/* 與主檔案列表的全域 table/td 樣式隔離（那些樣式會讓列高 58px、欄寬被擠壓） */
+.preview-sheet .sheet-table { width: max-content; min-width: 100%; border-collapse: collapse; border-spacing: 0; text-align: left; }
+.preview-sheet .sheet-table th, .preview-sheet .sheet-table td { height: auto; padding: 4px 10px; border: 1px solid #e0e5ed; color: #17243b; font-size: 12px; line-height: 1.4; }
+/* 長文字自動換行（最寬 360px），不再被「…」截斷；欄位多時整張表可左右滑動 */
+.preview-sheet .sheet-table td { min-width: 72px; max-width: 360px; vertical-align: top; white-space: pre-wrap; overflow-wrap: anywhere; }
+.preview-sheet .sheet-table th { white-space: nowrap; }
+.preview-sheet .sheet-table th { position: sticky; left: 0; min-width: 44px; padding: 4px 6px; background: #f5f7fb; color: #7b879b; font-weight: 500; text-align: center; }
+/* 固定顯示的捲軸（避免 Windows / Mac 的自動隱藏捲軸讓人以為不能捲動） */
+.sheet-scroll::-webkit-scrollbar, .sheet-tabs::-webkit-scrollbar { width: 12px; height: 12px; }
+.sheet-scroll::-webkit-scrollbar-track, .sheet-tabs::-webkit-scrollbar-track { background: #eef1f6; }
+.sheet-scroll::-webkit-scrollbar-thumb, .sheet-tabs::-webkit-scrollbar-thumb { border: 3px solid #eef1f6; border-radius: 8px; background: #a9b4c9; }
+@supports not selector(::-webkit-scrollbar) { .sheet-scroll, .sheet-tabs { scrollbar-color: #a9b4c9 #eef1f6; } }
 .sheet-table th { position: sticky; left: 0; background: #f5f7fb; color: #7b879b; font-weight: 500; text-align: center; }
 
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
