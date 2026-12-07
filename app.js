@@ -33,7 +33,9 @@
     downloading: false,
     pendingUpload: null,
     pendingDownload: null,
-    storage: {}
+    storage: {},
+    sortBy: "type",
+    sortDir: 1
   };
   const $ = (selector) => document.querySelector(selector);
   const ui = {
@@ -74,6 +76,8 @@
     selectAll: $("#selectAllButton"),
     clearSelection: $("#clearSelectionButton"),
     downloadSelected: $("#downloadSelectedButton"),
+    deleteSelected: $("#deleteSelectedButton"),
+    sortSelect: $("#sortSelect"),
     loadMore: $("#loadMoreButton"),
     back: $("#backButton"),
     title: $("#providerTitle"),
@@ -639,6 +643,8 @@
       const targetAccounts = view.viewAccountId === "all"
         ? accounts
         : [findAccount(view.viewAccountId)].filter(Boolean);
+      // 「所有雲端」只能列根目錄／搜尋；不可把某一帳戶的 folderId 套到其他雲端。
+      const listFolderId = view.viewAccountId === "all" ? "root" : view.folderId;
       const requestedAccounts = options.more
         ? targetAccounts.filter((account) => state.nextPageToken && state.nextPageToken[account.id])
         : targetAccounts;
@@ -648,7 +654,7 @@
             account,
             page: await requestAccountList(
               account.id,
-              view.folderId,
+              listFolderId,
               view.search,
               options.more ? state.nextPageToken[account.id] : ""
             )
@@ -700,8 +706,21 @@
       if (!navigator.onLine) setNotice("離線檢視：顯示上次成功載入的檔案清單。", "offline");
     } catch (error) {
       if (loadId !== state.loadId) return;
+      const rawMessage = String(error && error.message || "");
+      const invalidItemId = /item ID is not valid|not valid for the requested drive|404|notFound/i.test(rawMessage);
+      const friendlyMessage = invalidItemId
+        ? "這個位置在雲端已不存在或無法存取（可能已刪除、在共用雲端，或帳戶不符）。已嘗試回到根目錄。"
+        : rawMessage;
+      if (invalidItemId && view.folderId && view.folderId !== "root" && !options.retriedRoot) {
+        state.folderId = "root";
+        state.folderName = "";
+        state.breadcrumbs = [];
+        state.nextPageToken = null;
+        updateBreadcrumbs();
+        return loadFiles({ ...options, retriedRoot: true });
+      }
       if (options.more) {
-        setNotice("無法載入更多檔案：" + error.message, "error");
+        setNotice("無法載入更多檔案：" + friendlyMessage, "error");
         return;
       }
       if (!navigator.onLine || error instanceof TypeError) {
@@ -738,8 +757,8 @@
           updateHeader();
           updateSelection();
         }
-        setNotice(error.message, "error");
-        showPanel("載入失敗", error.message);
+        setNotice(friendlyMessage, "error");
+        showPanel("載入失敗", friendlyMessage);
       }
     } finally {
       if (loadId === state.loadId) setLoading(false);
@@ -787,8 +806,30 @@
   }
 
   function compareItems(first, second) {
-    const categoryOrder = FILE_CATEGORIES.indexOf(fileCategory(first)) - FILE_CATEGORIES.indexOf(fileCategory(second));
-    return categoryOrder || first.name.localeCompare(second.name, undefined, { sensitivity: "base" });
+    const dir = state.sortDir < 0 ? -1 : 1;
+    const byName = () => first.name.localeCompare(second.name, undefined, { sensitivity: "base" });
+    // Folders first only when sorting by type (keeps browse natural).
+    if (state.sortBy === "type") {
+      const categoryOrder = FILE_CATEGORIES.indexOf(fileCategory(first)) - FILE_CATEGORIES.indexOf(fileCategory(second));
+      return categoryOrder || byName();
+    }
+    if (state.sortBy === "name") return byName() * dir;
+    if (state.sortBy === "date") {
+      const a = first.modifiedTime ? new Date(first.modifiedTime).getTime() : 0;
+      const b = second.modifiedTime ? new Date(second.modifiedTime).getTime() : 0;
+      return ((a - b) || byName()) * dir;
+    }
+    if (state.sortBy === "size") {
+      const a = first.isFolder ? -1 : (Number(first.size) || 0);
+      const b = second.isFolder ? -1 : (Number(second.size) || 0);
+      return ((a - b) || byName()) * dir;
+    }
+    return byName();
+  }
+
+  function applySortAndRender() {
+    state.items.sort(compareItems);
+    renderItems();
   }
 
   function makeButton(label, action, className = "") {
@@ -846,15 +887,9 @@
       cloudCell.dataset.label = "雲端";
       const tag = document.createElement("span");
       tag.className = "provider-tag";
-      const providerName = providerLabel(account.provider || item.provider);
-      const accountLabel = account.email || account.name || "";
-      const fullCloudLabel = accountLabel ? providerName + " · " + accountLabel : providerName;
-      tag.title = fullCloudLabel;
-      if (accountLabel && accountLabel.length > 18) {
-        tag.textContent = providerName + " · " + accountLabel.slice(0, 10) + "…" + accountLabel.slice(-8);
-      } else {
-        tag.textContent = fullCloudLabel;
-      }
+      tag.textContent = account.email
+        ? providerLabel(account.provider) + " · " + account.email
+        : providerLabel(account.provider || item.provider);
       cloudCell.append(tag);
 
       const dateCell = document.createElement("td");
@@ -1242,9 +1277,36 @@
     ui.selectAll.disabled = state.items.length === 0 || allLoadedSelected;
     ui.clearSelection.disabled = state.selected.size === 0;
     ui.downloadSelected.disabled = state.downloading || state.selected.size === 0;
+    if (ui.deleteSelected) ui.deleteSelected.disabled = state.uploading || state.downloading || state.selected.size === 0;
     const accountIds = new Set(Array.from(state.selected.values()).map((item) => item.accountId));
     const movable = accountIds.size === 1 && state.viewAccountId !== "all" && accountIds.has(state.viewAccountId);
     ui.move.disabled = !movable || state.selected.size === 0 || !findAccount(state.viewAccountId);
+  }
+
+  async function deleteSelectedItems() {
+    const entries = Array.from(state.selected.values());
+    if (!entries.length) return;
+    if (!window.confirm("確定要刪除已選取的 " + entries.length + " 個項目？此操作可能無法復原。")) return;
+    const failures = [];
+    let deleted = 0;
+    for (const entry of entries) {
+      try {
+        await mutate("delete", { id: entry.id }, entry.accountId);
+        state.selected.delete(selectionKey(entry.accountId, entry.id));
+        deleted += 1;
+      } catch (error) {
+        failures.push({ name: entry.name || entry.id, error });
+      }
+    }
+    updateSelection();
+    await loadFiles();
+    await refreshStorageInfo();
+    if (failures.length) {
+      const failureDetails = failures.map((failure) => "「" + failure.name + "」：" + failure.error.message).join("；");
+      toast((deleted ? "已刪除 " + deleted + " 個項目；" : "刪除失敗；") + failureDetails, true);
+    } else {
+      toast(deleted > 1 ? deleted + " 個項目已刪除。" : "檔案已刪除。");
+    }
   }
 
   function selectAllLoaded() {
@@ -2431,6 +2493,16 @@
   ui.selectAll.addEventListener("click", selectAllLoaded);
   ui.clearSelection.addEventListener("click", clearSelection);
   ui.downloadSelected.addEventListener("click", openSelectedDownloadOptions);
+  if (ui.deleteSelected) ui.deleteSelected.addEventListener("click", deleteSelectedItems);
+  if (ui.sortSelect) {
+    ui.sortSelect.value = state.sortBy;
+    ui.sortSelect.addEventListener("change", () => {
+      state.sortBy = ui.sortSelect.value || "type";
+      // Name/date/size: default to ascending name, descending date/size feels natural
+      state.sortDir = state.sortBy === "date" || state.sortBy === "size" ? -1 : 1;
+      applySortAndRender();
+    });
+  }
   ui.downloadDialog.addEventListener("close", resetDownloadOptions);
   ui.downloadDialog.addEventListener("cancel", (event) => {
     if (state.downloading) event.preventDefault();
