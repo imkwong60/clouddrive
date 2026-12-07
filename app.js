@@ -92,6 +92,7 @@
     previewImage: $("#previewImage"),
     previewVideo: $("#previewVideo"),
     previewAudio: $("#previewAudio"),
+    previewPdf: $("#previewPdf"),
     previewMessage: $("#previewMessage"),
     previewDownload: $("#previewDownload"),
     previewZoomControls: $("#previewZoomControls"),
@@ -199,12 +200,26 @@
     return payload;
   }
 
+  function friendlyErrorMessage(message) {
+    const text = String(message || "").trim();
+    if (!text) return "發生未知錯誤，請稍後再試。";
+    if (/substrate search/i.test(text)) return "搜尋服務暫時忙碌，請稍後再試或換個關鍵字。";
+    if (/rate limit|too many requests|429/i.test(text)) return "請求太頻繁，請稍等幾秒再試。";
+    if (/network|failed to fetch|load failed|typeerror/i.test(text)) return "網絡連線不穩，請檢查網絡後重試。";
+    if (/unauthorized|401|invalid.?token|expired/i.test(text)) return "登入已過期，請重新授權雲端帳戶。";
+    if (/forbidden|403/i.test(text)) return "沒有權限執行此操作。";
+    if (/not found|404/i.test(text)) return "找不到檔案或資料夾，可能已被移動或刪除。";
+    return text;
+  }
+
   function toast(message, error = false) {
     const node = document.createElement("div");
     node.className = "toast" + (error ? " error" : "");
-    node.textContent = message;
+    node.textContent = error ? friendlyErrorMessage(message) : message;
     ui.toast.append(node);
-    window.setTimeout(() => node.remove(), 4800);
+    // Keep a few toasts stacked; older ones fall off naturally.
+    while (ui.toast.childElementCount > 3) ui.toast.firstElementChild.remove();
+    window.setTimeout(() => node.remove(), error ? 5600 : 4200);
   }
 
   function setNotice(message, type = "") {
@@ -694,7 +709,11 @@
       const pages = successful.map((result) => result.page);
       const incoming = pages.flatMap((page) => page.items);
       const nextTokens = options.more ? { ...state.nextPageToken } : {};
-      successful.forEach((result) => { nextTokens[result.account.id] = result.page.nextPageToken; });
+      successful.forEach((result) => { nextTokens[result.account.id] = result.page.nextPageToken || null; });
+      // Failed accounts should not keep a broken page token (esp. OneDrive search).
+      failed.forEach((result) => {
+        if (result.account && result.account.id) nextTokens[result.account.id] = null;
+      });
       state.nextPageToken = nextTokens;
       state.items = options.more ? state.items.concat(incoming) : incoming;
       state.items.sort(compareItems);
@@ -731,16 +750,32 @@
         ui.panel.hidden = true;
       }
       if (failed.length) {
-        setNotice("部分雲端暫時無法載入：" + failed.map((result) => {
-          const label = accountButtonLabel(result.account);
-          return label + "（" + result.error.message + "）";
-        }).join("；"), "error");
+        const substrate = failed.some((result) => /substrate search/i.test(String(result.error && result.error.message || "")));
+        if (options.more && substrate) {
+          toast("部分帳戶的搜尋分頁無法繼續（OneDrive 限制）。已顯示目前載入的結果。", true);
+        } else if (options.more) {
+          toast("部分雲端無法載入更多：" + failed.map((result) => accountButtonLabel(result.account)).join("、"), true);
+        } else {
+          setNotice("部分雲端暫時無法載入：" + failed.map((result) => {
+            const label = accountButtonLabel(result.account);
+            return label + "（" + friendlyErrorMessage(result.error.message) + "）";
+          }).join("；"), "error");
+        }
       }
       if (!navigator.onLine) setNotice("離線檢視：顯示上次成功載入的檔案清單。", "offline");
     } catch (error) {
       if (loadId !== state.loadId) return;
       if (options.more) {
-        setNotice("無法載入更多檔案：" + error.message, "error");
+        // OneDrive search pagination often fails with "Error Calling Substrate Search"
+        // from Microsoft Graph — not a local list bug. Stop offering load-more.
+        const msg = String(error && error.message || "");
+        state.nextPageToken = {};
+        ui.loadMore.hidden = true;
+        if (/substrate search/i.test(msg)) {
+          toast("搜尋結果已到目前可載入的上限（OneDrive 搜尋分頁限制）。可換關鍵字或進入資料夾瀏覽。", true);
+        } else {
+          toast("無法載入更多：" + friendlyErrorMessage(msg), true);
+        }
         return;
       }
       if (!navigator.onLine || error instanceof TypeError) {
@@ -893,10 +928,20 @@
     return byName();
   }
 
+  function hasDisplayableSize(item) {
+    if (!item || item.isFolder) return true;
+    // Hide non-folder items with unknown/zero size — they usually cannot be opened usefully.
+    const raw = item.size;
+    if (raw === null || raw === undefined || raw === "") return false;
+    const n = Number(raw);
+    return Number.isFinite(n) && n > 0;
+  }
+
   function getVisibleItems() {
-    const items = state.typeFilter
-      ? state.items.filter((item) => fileCategory(item) === state.typeFilter)
-      : state.items.slice();
+    let items = state.items.filter(hasDisplayableSize);
+    if (state.typeFilter) {
+      items = items.filter((item) => fileCategory(item) === state.typeFilter);
+    }
     return items;
   }
 
@@ -1568,7 +1613,14 @@
       ui.previewImage.removeAttribute("src");
       ui.previewImage.hidden = true;
     }
-    if (ui.previewStage) ui.previewStage.classList.remove("media-audio");
+    if (ui.previewPdf) {
+      ui.previewPdf.removeAttribute("src");
+      ui.previewPdf.hidden = true;
+    }
+    if (ui.previewStage) {
+      ui.previewStage.classList.remove("media-audio");
+      ui.previewStage.classList.remove("media-pdf");
+    }
   }
 
   function createPreviewPlayer(media, mediaType) {
@@ -1609,12 +1661,13 @@
     const isImage = category === "圖片";
     const isVideo = category === "影片";
     const isAudio = category === "音訊";
-    const canPreview = isImage || isVideo || isAudio;
+    const isPdf = category === "PDF";
+    const canPreview = isImage || isVideo || isAudio || isPdf;
 
     ui.previewStage.hidden = !canPreview;
     ui.previewZoomControls.hidden = !isImage;
     ui.previewMessage.textContent = canPreview
-      ? (isVideo || isAudio ? "若無法播放，請改以下載檔案開啟。" : "")
+      ? (isVideo || isAudio || isPdf ? "若無法預覽，請改以下載檔案開啟。" : "")
       : "此檔案類型不支援直接預覽，請下載檔案。";
 
     if (isImage) {
@@ -1630,6 +1683,11 @@
       ui.previewAudio.hidden = false;
       ui.previewAudio.src = url;
       previewPlayer = createPreviewPlayer(ui.previewAudio, "audio");
+    } else if (isPdf) {
+      ui.previewStage.classList.add("media-pdf");
+      ui.previewPdf.hidden = false;
+      // Prefer preview stream; fall back path still allows download button.
+      ui.previewPdf.src = url;
     }
 
     ui.preview.showModal();
