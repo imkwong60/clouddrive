@@ -9,7 +9,9 @@
   <title>雲盤本本</title>
   <link rel="manifest" href="./manifest.json">
   <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./vendor/plyr.css">
   <script src="./zip.js" defer></script>
+  <script src="./vendor/plyr.min.js" defer></script>
   <script src="./app.js" defer></script>
 </head>
 <body>
@@ -38,17 +40,7 @@
             <button class="button button-outline" id="selectAllButton" type="button" disabled>全選</button>
             <button class="button button-outline" id="clearSelectionButton" type="button" disabled>全不選</button>
             <button class="button button-outline" id="downloadSelectedButton" type="button" disabled>下載所選</button>
-            <button class="button button-outline button-danger-soft" id="deleteSelectedButton" type="button" disabled title="刪除所選">🗑 刪除</button>
             <button class="button button-outline" id="newFolderButton" type="button" disabled>＋ 新資料夾</button>
-            <label class="sort-control">
-              <span class="sr-only">排序</span>
-              <select id="sortSelect" class="button button-outline sort-select" aria-label="排序方式">
-                <option value="type">排序：類型</option>
-                <option value="name">排序：名稱</option>
-                <option value="date">排序：修改時間</option>
-                <option value="size">排序：大小</option>
-              </select>
-            </label>
             <div class="navigation-actions">
               <button class="icon-button" id="backButton" type="button" aria-label="返回上一頁" title="返回上一頁" disabled>←</button>
               <button class="icon-button" id="refreshButton" type="button" aria-label="重新整理" title="重新整理">↻</button>
@@ -76,7 +68,19 @@
   <dialog id="previewDialog" aria-labelledby="previewName">
     <form method="dialog"><button class="icon-button dialog-close" aria-label="關閉">×</button></form>
     <h2 id="previewName">檔案預覽</h2>
-    <div class="preview-stage" id="previewStage" hidden><img id="previewImage" alt="" draggable="false"></div>
+    <div class="preview-stage" id="previewStage" hidden>
+      <img id="previewImage" alt="" draggable="false">
+      <div class="preview-video-wrap" id="previewVideoWrap" hidden>
+        <video id="previewVideo" playsinline preload="metadata"></video>
+      </div>
+      <div class="preview-audio-wrap" id="previewAudioWrap" hidden>
+        <div class="preview-audio-meta">
+          <span class="preview-audio-icon" aria-hidden="true">♪</span>
+          <strong id="previewAudioTitle"></strong>
+        </div>
+        <audio id="previewAudio" preload="metadata"></audio>
+      </div>
+    </div>
     <p id="previewMessage"></p>
     <div class="preview-actions">
       <div class="preview-zoom-controls" id="previewZoomControls" hidden>
