@@ -1731,6 +1731,7 @@
 
   // ---- Word / Excel 預覽（函式庫於第一次需要時才載入）----
   const OFFICE_PREVIEW_MAX_BYTES = 25 * 1024 * 1024;
+  const TEXT_PREVIEW_MAX_CHARS = 200000;
   const SHEET_MAX_ROWS = 1000;
   const SHEET_MAX_COLS = 60;
   const scriptLoaders = {};
@@ -1755,6 +1756,8 @@
   function officeKind(item) {
     const extension = fileExtension(item);
     const mimeType = String(item.mimeType || item.mime || "").toLowerCase();
+    if (["txt", "text", "log", "md", "json", "xml", "ini", "yaml", "yml"].includes(extension) ||
+        mimeType === "text/plain" || mimeType === "text/markdown") return "text";
     if (extension === "docx" || mimeType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document") return "docx";
     if (["xlsx", "xlsm", "xls", "csv", "ods"].includes(extension) ||
         mimeType === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" ||
@@ -1775,6 +1778,35 @@
     const buffer = await response.arrayBuffer();
     if (buffer.byteLength > OFFICE_PREVIEW_MAX_BYTES) throw new Error("檔案超過 25 MB，請下載後開啟。");
     return buffer;
+  }
+
+  async function renderText(item, downloadUrl, token) {
+    const buffer = await fetchPreviewBuffer(item, downloadUrl);
+    if (token !== previewToken) return;
+    const bytes = new Uint8Array(buffer);
+    let text;
+    try {
+      text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch (error) {
+      try { text = new TextDecoder("big5").decode(bytes); }
+      catch (error2) { text = new TextDecoder("utf-8").decode(bytes); }
+    }
+    text = text.replace(/^\uFEFF/, "");
+    let truncated = false;
+    if (text.length > TEXT_PREVIEW_MAX_CHARS) {
+      text = text.slice(0, TEXT_PREVIEW_MAX_CHARS);
+      truncated = true;
+    }
+    const escaped = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    ui.previewDocFrame.srcdoc =
+      '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
+      '<style>body{margin:0;padding:16px;background:#fff;color:#17243b}' +
+      'pre{margin:0;font:13px/1.65 ui-monospace,SFMono-Regular,Menlo,Consolas,"Noto Sans TC","Microsoft JhengHei",monospace;white-space:pre-wrap;overflow-wrap:anywhere}</style>' +
+      "<pre>" + (escaped || "（檔案是空的）") + "</pre>";
+    ui.previewDocFrame.hidden = false;
+    ui.previewMessage.textContent = truncated
+      ? "僅顯示前 " + TEXT_PREVIEW_MAX_CHARS.toLocaleString() + " 字，完整內容請下載。"
+      : "";
   }
 
   async function renderDocx(item, downloadUrl, token) {
@@ -1912,7 +1944,7 @@
       ui.preview.classList.add("is-doc");
       ui.previewMessage.textContent = "正在載入預覽…";
       const token = previewToken;
-      const task = office === "docx" ? renderDocx : renderSheet;
+      const task = office === "text" ? renderText : (office === "docx" ? renderDocx : renderSheet);
       task(item, downloadUrl, token).catch((error) => {
         if (token !== previewToken) return;
         ui.previewStage.hidden = true;
