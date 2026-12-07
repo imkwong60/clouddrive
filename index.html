@@ -9,9 +9,7 @@
   <title>雲盤本本</title>
   <link rel="manifest" href="./manifest.json">
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./vendor/plyr.css">
   <script src="./zip.js" defer></script>
-  <script src="./vendor/plyr.min.js" defer></script>
   <script src="./app.js" defer></script>
 </head>
 <body>
@@ -24,11 +22,6 @@
           <nav class="provider-list" id="providerList" aria-label="雲端帳戶">
             <!-- 帳戶按鈕由 app.js 依 state.providers 陣列動態產生 -->
           </nav>
-          <div class="top-actions">
-            <select class="button button-outline upload-provider-select" id="uploadProviderSelect" aria-label="上傳至雲端" hidden></select>
-            <button class="button button-primary" id="uploadButton" type="button" disabled>＋ 上傳檔案</button>
-            <input id="filePicker" type="file" multiple hidden>
-          </div>
         </div>
       </header>
       <section class="workspace">
@@ -44,6 +37,11 @@
             <div class="navigation-actions">
               <button class="icon-button" id="backButton" type="button" aria-label="返回上一頁" title="返回上一頁" disabled>←</button>
               <button class="icon-button" id="refreshButton" type="button" aria-label="重新整理" title="重新整理">↻</button>
+            </div>
+            <div class="toolbar-upload">
+              <select class="button button-outline upload-provider-select" id="uploadProviderSelect" aria-label="上傳至雲端" hidden></select>
+              <button class="button button-primary" id="uploadButton" type="button" disabled>＋ 上傳檔案</button>
+              <input id="filePicker" type="file" multiple hidden>
             </div>
           </div>
           <p id="fileSummary" hidden></p>
@@ -68,19 +66,7 @@
   <dialog id="previewDialog" aria-labelledby="previewName">
     <form method="dialog"><button class="icon-button dialog-close" aria-label="關閉">×</button></form>
     <h2 id="previewName">檔案預覽</h2>
-    <div class="preview-stage" id="previewStage" hidden>
-      <img id="previewImage" alt="" draggable="false">
-      <div class="preview-video-wrap" id="previewVideoWrap" hidden>
-        <video id="previewVideo" playsinline preload="metadata"></video>
-      </div>
-      <div class="preview-audio-wrap" id="previewAudioWrap" hidden>
-        <div class="preview-audio-meta">
-          <span class="preview-audio-icon" aria-hidden="true">♪</span>
-          <strong id="previewAudioTitle"></strong>
-        </div>
-        <audio id="previewAudio" preload="metadata"></audio>
-      </div>
-    </div>
+    <div class="preview-stage" id="previewStage" hidden><img id="previewImage" alt="" draggable="false"></div>
     <p id="previewMessage"></p>
     <div class="preview-actions">
       <div class="preview-zoom-controls" id="previewZoomControls" hidden>
