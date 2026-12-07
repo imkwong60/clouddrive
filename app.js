@@ -15,7 +15,7 @@
   const MIN_PREVIEW_SCALE = 1;
   const MAX_PREVIEW_SCALE = 5;
   const ACCOUNTS_KEY = "cloud-manager.accounts";
-  const FILE_CATEGORIES = ["資料夾", "圖片", "影片", "ZIP", "RAR", "7Z", "壓縮檔", "PDF", "文件", "試算表", "簡報", "音訊", "其他"];
+  const FILE_CATEGORIES = ["資料夾", "圖片", "影片", "音訊", "ZIP", "PDF", "文件", "試算表", "簡報", "其他"];
   const state = {
     viewAccountId: "all",
     uploadAccountId: "",
@@ -89,6 +89,8 @@
     previewName: $("#previewName"),
     previewStage: $("#previewStage"),
     previewImage: $("#previewImage"),
+    previewVideo: $("#previewVideo"),
+    previewAudio: $("#previewAudio"),
     previewMessage: $("#previewMessage"),
     previewDownload: $("#previewDownload"),
     previewZoomControls: $("#previewZoomControls"),
@@ -777,15 +779,26 @@
   function fileCategory(item) {
     if (item.isFolder) return "資料夾";
     const mimeType = (item.mimeType || "").toLowerCase();
-    const extensionMatch = item.name.match(/\.([^.]+)$/);
+    const extensionMatch = String(item.name || "").match(/\.([^.]+)$/);
     const extension = extensionMatch ? extensionMatch[1].toLowerCase() : "";
-    if (mimeType.startsWith("image/") || ["jpg", "jpeg", "png", "gif", "webp", "svg", "heic", "bmp", "tiff"].includes(extension)) return "圖片";
-    if (mimeType.startsWith("video/") || ["mp4", "mov", "m4v", "avi", "mkv", "webm", "mpeg", "mpg"].includes(extension)) return "影片";
-    if (mimeType.startsWith("audio/") || ["mp3", "m4a", "aac", "wav", "flac", "ogg", "opus"].includes(extension)) return "音訊";
-    if (extension === "zip" || mimeType.includes("zip")) return "ZIP";
-    if (extension === "rar" || mimeType.includes("rar")) return "RAR";
-    if (extension === "7z" || mimeType.includes("7z")) return "7Z";
-    if (/compressed|archive|tar|gzip/.test(mimeType) || ["tar", "gz", "bz2", "xz", "tgz"].includes(extension)) return "壓縮檔";
+    // Prefer extension when mime is generic/empty so filters find files from both providers.
+    const genericMime = !mimeType || mimeType === "application/octet-stream" || mimeType === "binary/octet-stream";
+    if (
+      (!genericMime && mimeType.startsWith("image/")) ||
+      ["jpg", "jpeg", "jpe", "jfif", "png", "gif", "webp", "svg", "svgz", "heic", "heif", "bmp", "dib", "tif", "tiff", "avif", "ico", "raw", "cr2", "nef", "arw", "dng", "orf", "rw2"].includes(extension)
+    ) return "圖片";
+    if (
+      (!genericMime && mimeType.startsWith("video/")) ||
+      ["mp4", "m4v", "mov", "qt", "avi", "mkv", "webm", "mpeg", "mpg", "mpe", "mp2", "wmv", "flv", "f4v", "3gp", "3g2", "ts", "mts", "m2ts", "vob", "ogv", "asf", "rm", "rmvb"].includes(extension)
+    ) return "影片";
+    if (
+      (!genericMime && mimeType.startsWith("audio/")) ||
+      ["mp3", "m4a", "aac", "wav", "flac", "ogg", "opus", "wma", "aiff", "aif", "alac", "mid", "midi", "amr", "oga", "caf", "ape"].includes(extension)
+    ) return "音訊";
+    if (
+      ["zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz", "lz", "lzma", "z", "cab", "iso", "jar", "apk"].includes(extension) ||
+      /zip|x-rar|rar|7z|compress|archive|x-tar|gzip|x-xz|x-bzip|x-7z/.test(mimeType)
+    ) return "ZIP";
     if (mimeType === "application/pdf" || extension === "pdf") return "PDF";
     if (/spreadsheet|ms-excel|csv/.test(mimeType) || ["xls", "xlsx", "xlsm", "csv", "ods"].includes(extension)) return "試算表";
     if (/presentation|powerpoint/.test(mimeType) || ["ppt", "pptx", "odp"].includes(extension)) return "簡報";
@@ -932,20 +945,13 @@
         thumbnail.loading = "lazy";
         thumbnail.decoding = "async";
         thumbnail.addEventListener("error", () => previewCell.replaceChildren(), { once: true });
-        if (category === "圖片") {
-          const previewButton = makeButton("", "preview", "preview-thumbnail");
-          previewButton.dataset.id = item.id;
-          previewButton.dataset.accountId = item.accountId;
-          previewButton.dataset.provider = account.provider || item.provider || "";
-          previewButton.setAttribute("aria-label", "預覽 " + item.name);
-          previewButton.append(thumbnail);
-          previewCell.append(previewButton);
-        } else {
-          const thumbnailFrame = document.createElement("span");
-          thumbnailFrame.className = "preview-thumbnail";
-          thumbnailFrame.append(thumbnail);
-          previewCell.append(thumbnailFrame);
-        }
+        const previewButton = makeButton("", "preview", "preview-thumbnail");
+        previewButton.dataset.id = item.id;
+        previewButton.dataset.accountId = item.accountId;
+        previewButton.dataset.provider = account.provider || item.provider || "";
+        previewButton.setAttribute("aria-label", "預覽 " + item.name);
+        previewButton.append(thumbnail);
+        previewCell.append(previewButton);
       }
 
       row.append(checkCell, nameCell, typeCell, cloudCell, dateCell, sizeCell, actionCell, previewCell);
@@ -1464,21 +1470,105 @@
     }
   }
 
+  let previewPlayer = null;
+
+  function destroyPreviewPlayer() {
+    if (!previewPlayer) return;
+    try {
+      previewPlayer.destroy();
+    } catch (error) {
+      console.warn("Plyr destroy failed:", error);
+    }
+    previewPlayer = null;
+  }
+
+  function stopPreviewMedia() {
+    destroyPreviewPlayer();
+    if (ui.previewVideo) {
+      try { ui.previewVideo.pause(); } catch (error) { /* ignore */ }
+      ui.previewVideo.removeAttribute("src");
+      try { ui.previewVideo.load(); } catch (error) { /* ignore */ }
+      ui.previewVideo.hidden = true;
+    }
+    if (ui.previewAudio) {
+      try { ui.previewAudio.pause(); } catch (error) { /* ignore */ }
+      ui.previewAudio.removeAttribute("src");
+      try { ui.previewAudio.load(); } catch (error) { /* ignore */ }
+      ui.previewAudio.hidden = true;
+    }
+    if (ui.previewImage) {
+      ui.previewImage.removeAttribute("src");
+      ui.previewImage.hidden = true;
+    }
+    if (ui.previewStage) ui.previewStage.classList.remove("media-audio");
+  }
+
+  function createPreviewPlayer(media, mediaType) {
+    if (typeof Plyr === "undefined") {
+      media.setAttribute("controls", "");
+      return null;
+    }
+    return new Plyr(media, {
+      controls: mediaType === "audio"
+        ? ["play-large", "play", "progress", "current-time", "duration", "mute", "volume"]
+        : ["play-large", "play", "progress", "current-time", "duration", "mute", "volume", "fullscreen"],
+      hideControls: mediaType === "video",
+      resetOnEnd: true,
+      keyboard: { focused: true, global: false },
+      tooltips: { controls: true, seek: true },
+      i18n: {
+        play: "播放",
+        pause: "暫停",
+        mute: "靜音",
+        unmute: "取消靜音",
+        enterFullscreen: "全螢幕",
+        exitFullscreen: "離開全螢幕",
+        currentTime: "目前時間",
+        duration: "總時長"
+      }
+    });
+  }
+
   function preview(item) {
+    const category = fileCategory(item);
     const url = cloudUrl(item.accountId, "preview", item.id);
+    const downloadUrl = cloudUrl(item.accountId, "download", item.id);
     ui.previewName.textContent = item.name;
-    ui.previewDownload.href = cloudUrl(item.accountId, "download", item.id);
-    ui.previewImage.hidden = fileCategory(item) !== "圖片";
-    ui.previewStage.hidden = ui.previewImage.hidden;
-    ui.previewImage.alt = item.name;
-    ui.previewImage.src = ui.previewImage.hidden ? "" : url;
-    ui.previewMessage.textContent = ui.previewImage.hidden ? "此檔案類型不支援直接預覽，請下載檔案。" : "";
-    ui.previewZoomControls.hidden = ui.previewImage.hidden;
+    ui.previewDownload.href = downloadUrl;
+    stopPreviewMedia();
     resetPreviewZoom();
+
+    const isImage = category === "圖片";
+    const isVideo = category === "影片";
+    const isAudio = category === "音訊";
+    const canPreview = isImage || isVideo || isAudio;
+
+    ui.previewStage.hidden = !canPreview;
+    ui.previewZoomControls.hidden = !isImage;
+    ui.previewMessage.textContent = canPreview
+      ? (isVideo || isAudio ? "若無法播放，請改以下載檔案開啟。" : "")
+      : "此檔案類型不支援直接預覽，請下載檔案。";
+
+    if (isImage) {
+      ui.previewImage.hidden = false;
+      ui.previewImage.alt = item.name;
+      ui.previewImage.src = url;
+    } else if (isVideo) {
+      ui.previewVideo.hidden = false;
+      ui.previewVideo.src = url;
+      previewPlayer = createPreviewPlayer(ui.previewVideo, "video");
+    } else if (isAudio) {
+      ui.previewStage.classList.add("media-audio");
+      ui.previewAudio.hidden = false;
+      ui.previewAudio.src = url;
+      previewPlayer = createPreviewPlayer(ui.previewAudio, "audio");
+    }
+
     ui.preview.showModal();
   }
 
   function applyPreviewZoom() {
+    if (!ui.previewImage || ui.previewImage.hidden) return;
     previewZoom.scale = Math.max(MIN_PREVIEW_SCALE, Math.min(MAX_PREVIEW_SCALE, previewZoom.scale));
     if (previewZoom.scale === MIN_PREVIEW_SCALE) {
       previewZoom.x = 0;
@@ -1527,6 +1617,7 @@
   }
 
   function onPreviewPointerDown(event) {
+    if (!ui.previewImage || ui.previewImage.hidden) return;
     if (event.pointerType === "mouse" && event.button !== 0) return;
     ui.previewStage.setPointerCapture(event.pointerId);
     previewZoom.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -2611,6 +2702,7 @@
   ui.zoomOut.addEventListener("click", () => zoomPreviewBy(1 / 1.5));
   ui.zoomReset.addEventListener("click", resetPreviewZoom);
   ui.preview.addEventListener("close", () => {
+    stopPreviewMedia();
     resetPreviewZoom();
   });
   document.addEventListener("gesturestart", (event) => {
