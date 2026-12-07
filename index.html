@@ -21,10 +21,6 @@
         <h1 class="sr-only" id="providerTitle">Google Drive</h1>
         <div class="topbar-first-row">
           <a class="brand" href="./"><img class="brand-logo" src="./icon.svg" alt=""><strong>雲盤本本</strong></a>
-          <button type="button" id="albumModeButton" class="album-mode-button" aria-pressed="false" title="相簿模式：檢視所有雲端的圖片與 GIF">
-            <span class="album-mode-icon" aria-hidden="true">🖼</span>
-            <span class="album-mode-label">相簿</span>
-          </button>
           <nav class="provider-list" id="providerList" aria-label="雲端帳戶">
             <!-- 帳戶按鈕由 app.js 依 state.providers 陣列動態產生 -->
           </nav>
@@ -80,8 +76,7 @@
         </div>
         <div class="notice" id="notice" role="status" hidden></div>
         <div class="file-table-wrap">
-          <div id="albumGrid" class="album-grid" hidden></div>
-          <table class="file-table" id="fileTable">
+          <table>
             <thead><tr><th class="check-column"><span class="sr-only">選取</span></th><th>名稱</th><th>類型</th><th>雲端</th><th>修改時間</th><th>大小</th><th><span class="sr-only">操作</span></th></tr></thead>
             <tbody id="fileRows"></tbody>
           </table>
