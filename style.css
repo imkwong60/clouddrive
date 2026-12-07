@@ -295,6 +295,22 @@ dialog#downloadOptionsDialog { overflow: auto; }
 .preview-zoom-controls .icon-button { min-width: 36px; padding: 0 8px; }
 .preview-actions > a { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 .dialog-close { float: none; }
+/* Word / Excel 預覽 */
+.preview-stage.media-doc { background: #fff; touch-action: auto; user-select: text; align-items: stretch; justify-items: stretch; }
+.preview-stage.media-doc > img, .preview-stage.media-doc > video, .preview-stage.media-doc > audio, .preview-stage.media-doc > .preview-pdf { display: none !important; }
+.preview-office { width: 100%; height: 100%; min-height: 0; border: 0; background: #fff; }
+.preview-office[hidden] { display: none !important; }
+.preview-sheet { display: flex; flex-direction: column; }
+.preview-sheet[hidden] { display: none !important; }
+.sheet-tabs { display: flex; flex: 0 0 auto; gap: 4px; overflow-x: auto; padding: 6px 8px 0; background: #edf0f5; border-bottom: 1px solid #d9dfe9; }
+.sheet-tabs[hidden] { display: none; }
+.sheet-tab { flex: 0 0 auto; max-width: 180px; overflow: hidden; padding: 6px 12px; border: 1px solid transparent; border-radius: 8px 8px 0 0; background: transparent; color: #43516a; font: inherit; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.sheet-tab[aria-selected="true"] { border-color: #d9dfe9; border-bottom-color: #fff; background: #fff; color: #17243b; font-weight: 600; }
+.sheet-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch; }
+.sheet-table { border-collapse: collapse; font-size: 12px; color: #17243b; }
+.sheet-table td, .sheet-table th { max-width: 320px; padding: 4px 8px; border: 1px solid #e0e5ed; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sheet-table th { position: sticky; left: 0; background: #f5f7fb; color: #7b879b; font-weight: 500; text-align: center; }
+
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
 
 @media (max-width: 900px) {
@@ -494,6 +510,7 @@ dialog#downloadOptionsDialog { overflow: auto; }
     padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
     touch-action: none;
   }
+  dialog#previewDialog[open].is-doc { touch-action: auto; }
   dialog#previewDialog[open] form { top: max(12px, env(safe-area-inset-top)); right: 14px; }
   dialog#previewDialog[open] h2 { flex: 0 0 auto; max-width: calc(100% - 44px); padding-top: 3px; }
   dialog#previewDialog[open] .preview-stage { flex: 1 1 auto; height: auto; min-height: 0; border-radius: 8px; }
