@@ -101,6 +101,11 @@
     zoomIn: $("#zoomInButton"),
     shareDialog: $("#shareDialog"),
     shareLink: $("#shareLinkInput"),
+    confirmDialog: $("#confirmDialog"),
+    confirmDialogTitle: $("#confirmDialogTitle"),
+    confirmDialogMessage: $("#confirmDialogMessage"),
+    confirmDialogOk: $("#confirmDialogOk"),
+    confirmDialogCancel: $("#confirmDialogCancel"),
     accountActions: $("#accountActionsDialog"),
     accountActionsName: $("#accountActionsName"),
     reauthorizeAccount: $("#reauthorizeAccountButton"),
@@ -220,6 +225,44 @@
     // Keep a few toasts stacked; older ones fall off naturally.
     while (ui.toast.childElementCount > 3) ui.toast.firstElementChild.remove();
     window.setTimeout(() => node.remove(), error ? 5600 : 4200);
+  }
+
+  function appConfirm(message, options = {}) {
+    if (!ui.confirmDialog) {
+      return Promise.resolve(window.confirm(message));
+    }
+    return new Promise((resolve) => {
+      const title = options.title || "請確認";
+      const okLabel = options.okLabel || "確定";
+      const cancelLabel = options.cancelLabel || "取消";
+      const danger = Boolean(options.danger);
+      ui.confirmDialogTitle.textContent = title;
+      ui.confirmDialogMessage.textContent = message;
+      ui.confirmDialogOk.textContent = okLabel;
+      ui.confirmDialogCancel.textContent = cancelLabel;
+      ui.confirmDialogOk.classList.toggle("button-danger", danger);
+      ui.confirmDialogOk.classList.toggle("button-primary", !danger);
+
+      let settled = false;
+      const finish = (value) => {
+        if (settled) return;
+        settled = true;
+        ui.confirmDialogOk.removeEventListener("click", onOk);
+        ui.confirmDialogCancel.removeEventListener("click", onCancel);
+        ui.confirmDialog.removeEventListener("cancel", onCancel);
+        ui.confirmDialog.removeEventListener("close", onClose);
+        if (ui.confirmDialog.open) ui.confirmDialog.close();
+        resolve(value);
+      };
+      const onOk = () => finish(true);
+      const onCancel = () => finish(false);
+      const onClose = () => finish(false);
+      ui.confirmDialogOk.addEventListener("click", onOk);
+      ui.confirmDialogCancel.addEventListener("click", onCancel);
+      ui.confirmDialog.addEventListener("cancel", onCancel);
+      ui.confirmDialog.addEventListener("close", onClose);
+      ui.confirmDialog.showModal();
+    });
   }
 
   function setNotice(message, type = "") {
@@ -1417,7 +1460,10 @@
       toast("請先勾選要刪除的項目。", true);
       return;
     }
-    if (!window.confirm("確定要刪除已選取的 " + entries.length + " 個項目？此操作可能無法復原。")) return;
+    if (!(await appConfirm(
+      "確定要刪除已選取的 " + entries.length + " 個項目？此操作可能無法復原。",
+      { title: "刪除項目", okLabel: "刪除", danger: true }
+    ))) return;
     const failures = [];
     let deleted = 0;
     for (const entry of entries) {
@@ -1528,7 +1574,10 @@
       return;
     }
     if (action === "share" && item) {
-      if (!window.confirm("建立唯讀公開分享連結？任何持有連結的人都可以檢視「" + item.name + "」。")) return;
+      if (!(await appConfirm(
+        "建立唯讀公開分享連結？任何持有連結的人都可以檢視「" + item.name + "」。",
+        { title: "分享檔案", okLabel: "建立連結" }
+      ))) return;
       try {
         const result = await mutate("share-link", { id }, accountId);
         if (typeof result.url !== "string" || !result.url) throw new Error("雲端服務沒有回傳分享連結。");
@@ -1554,9 +1603,9 @@
         : [{ id, accountId, name: item.name }];
       const account = findAccount(accountId);
       const confirmation = entries.length > 1
-        ? "確定要刪除已選取的 " + entries.length + " 個項目？"
+        ? "確定要刪除已選取的 " + entries.length + " 個項目？此操作可能無法復原。"
         : "確定要從 " + (account ? accountButtonLabel(account) : providerLabel(item.provider)) + " 刪除「" + item.name + "」？";
-      if (!window.confirm(confirmation)) return;
+      if (!(await appConfirm(confirmation, { title: "刪除項目", okLabel: "刪除", danger: true }))) return;
 
       const failures = [];
       let deleted = 0;
@@ -1595,17 +1644,32 @@
     previewPlayer = null;
   }
 
+  function stripPlyrWrappers() {
+    if (!ui.previewStage) return;
+    // Plyr may leave wrapper nodes; ensure only raw media elements remain.
+    ui.previewStage.querySelectorAll(".plyr").forEach((wrapper) => {
+      const media = wrapper.querySelector("video, audio");
+      if (media && wrapper.parentNode) {
+        wrapper.parentNode.insertBefore(media, wrapper);
+      }
+      wrapper.remove();
+    });
+  }
+
   function stopPreviewMedia() {
     destroyPreviewPlayer();
+    stripPlyrWrappers();
     if (ui.previewVideo) {
       try { ui.previewVideo.pause(); } catch (error) { /* ignore */ }
       ui.previewVideo.removeAttribute("src");
+      ui.previewVideo.removeAttribute("controls");
       try { ui.previewVideo.load(); } catch (error) { /* ignore */ }
       ui.previewVideo.hidden = true;
     }
     if (ui.previewAudio) {
       try { ui.previewAudio.pause(); } catch (error) { /* ignore */ }
       ui.previewAudio.removeAttribute("src");
+      ui.previewAudio.removeAttribute("controls");
       try { ui.previewAudio.load(); } catch (error) { /* ignore */ }
       ui.previewAudio.hidden = true;
     }
@@ -1614,12 +1678,12 @@
       ui.previewImage.hidden = true;
     }
     if (ui.previewPdf) {
+      try { ui.previewPdf.src = "about:blank"; } catch (error) { /* ignore */ }
       ui.previewPdf.removeAttribute("src");
       ui.previewPdf.hidden = true;
     }
     if (ui.previewStage) {
-      ui.previewStage.classList.remove("media-audio");
-      ui.previewStage.classList.remove("media-pdf");
+      ui.previewStage.classList.remove("media-audio", "media-pdf", "media-video", "media-image");
     }
   }
 
@@ -1667,14 +1731,16 @@
     ui.previewStage.hidden = !canPreview;
     ui.previewZoomControls.hidden = !isImage;
     ui.previewMessage.textContent = canPreview
-      ? (isVideo || isAudio || isPdf ? "若無法預覽，請改以下載檔案開啟。" : "")
+      ? (isPdf ? "可在視窗內閱讀 PDF；若無法顯示請改下載。" : (isVideo || isAudio ? "若無法播放，請改以下載檔案開啟。" : ""))
       : "此檔案類型不支援直接預覽，請下載檔案。";
 
     if (isImage) {
+      ui.previewStage.classList.add("media-image");
       ui.previewImage.hidden = false;
       ui.previewImage.alt = item.name;
       ui.previewImage.src = url;
     } else if (isVideo) {
+      ui.previewStage.classList.add("media-video");
       ui.previewVideo.hidden = false;
       ui.previewVideo.src = url;
       previewPlayer = createPreviewPlayer(ui.previewVideo, "video");
@@ -1684,9 +1750,9 @@
       ui.previewAudio.src = url;
       previewPlayer = createPreviewPlayer(ui.previewAudio, "audio");
     } else if (isPdf) {
+      // PDF uses only the iframe — never video/audio/Plyr.
       ui.previewStage.classList.add("media-pdf");
       ui.previewPdf.hidden = false;
-      // Prefer preview stream; fall back path still allows download button.
       ui.previewPdf.src = url;
     }
 
@@ -1845,7 +1911,10 @@
       toast("不能將資料夾移入自身。", true);
       return;
     }
-    if (!window.confirm("將 " + entries.length + " 個項目移至「" + (state.folderName || "我的檔案") + "」？")) return;
+    if (!(await appConfirm(
+      "將 " + entries.length + " 個項目移至「" + (state.folderName || "我的檔案") + "」？",
+      { title: "移動項目", okLabel: "移動" }
+    ))) return;
     try {
       for (const entry of entries) await mutate("move", { id: entry.id, parentId: state.folderId }, accountId);
       state.selected.clear();
