@@ -23,7 +23,13 @@ button { cursor: pointer; }
 .provider-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; width: 100%; }
 .connected-accounts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 8px; }
 .connected-account { min-width: 0; }
-.connected-account .provider-button { width: 100%; touch-action: pan-y; }
+.connected-account .provider-button {
+  width: 100%;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
 .provider-list .provider-button { width: 100%; max-width: none; }
 .provider-actions .provider-button { min-height: 54px; }
 .provider-list .add-account-button { border-style: dashed; opacity: 0.92; }
@@ -31,10 +37,32 @@ button { cursor: pointer; }
 .all-mark { color: #496bea; background: #eaf0ff; }
 .provider-button { display: flex; gap: 9px; align-items: center; min-width: 0; border: 1px solid #e5e9f1; border-radius: 11px; padding: 8px 10px; color: inherit; background: #fff; text-align: left; }
 .provider-button:hover, .provider-button.active { background: #f3f6ff; border-color: #e7ecfc; }
-.provider-button strong { overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.provider-button strong {
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  -webkit-user-select: none;
+  user-select: none;
+}
 .provider-details { flex: 1; min-width: 0; }
-.provider-button small { max-width: 145px; margin-top: 3px; overflow: hidden; color: #8792a7; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
-.provider-button .storage-info { color: #64728a; font-size: 10px; }
+.provider-button small {
+  max-width: 145px;
+  margin-top: 3px;
+  overflow: hidden;
+  color: #8792a7;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.provider-button .storage-info {
+  color: #64728a;
+  font-size: 10px;
+  -webkit-user-select: none;
+  user-select: none;
+}
 .provider-button small[hidden] { display: none; }
 .provider-mark { display: grid; flex: 0 0 30px; width: 30px; height: 30px; place-items: center; border-radius: 9px; font-weight: 800; }
 .google-mark { color: #3974de; background: #e8f0fe; }
@@ -143,6 +171,29 @@ footer { padding: 20px 2px 0; color: #9aa4b4; font-size: 10px; }
 .toast-region { position: fixed; right: 18px; bottom: 18px; z-index: 4; display: grid; gap: 8px; }
 .toast { max-width: min(390px, calc(100vw - 36px)); border: 1px solid #e6eaf1; border-radius: 10px; padding: 12px 15px; color: #33415a; background: #fff; box-shadow: 0 8px 28px #1e2d451a; font-size: 12px; }
 .toast.error { color: #9e3a42; }
+.scroll-top-button {
+  display: none;
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(24px, calc(16px + env(safe-area-inset-bottom)));
+  z-index: 5;
+  width: 44px;
+  height: 44px;
+  border: 1px solid #dfe4ed;
+  border-radius: 999px;
+  padding: 0;
+  color: #33415a;
+  background: #ffffffee;
+  box-shadow: 0 8px 24px #22365522;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  touch-action: manipulation;
+}
+.scroll-top-button:active { background: #f3f6ff; }
+.scroll-top-button[hidden] { display: none !important; }
 dialog { position: fixed; width: min(700px, calc(100vw - 30px)); max-height: 90vh; overflow: hidden; border: 1px solid #e0e5ed; border-radius: 15px; padding: 24px; color: #17243b; box-shadow: 0 20px 80px #10203d44; }
 dialog::backdrop { background: #14213a88; }
 dialog h2 { margin: 0 48px 14px 0; overflow: hidden; font-size: 16px; text-overflow: ellipsis; white-space: nowrap; }
@@ -195,6 +246,10 @@ dialog#downloadOptionsDialog { overflow: auto; }
   .row-actions button, .row-actions a { padding-inline: 3px; }
 }
 @media (max-width: 680px) {
+  .scroll-top-button {
+    display: grid;
+    place-items: center;
+  }
   .search input, .upload-folder-fields input, .share-link-row input { font-size: 16px; }
   .main { padding: 18px 13px 20px; }
   .topbar { gap: 12px; margin-bottom: 16px; }
