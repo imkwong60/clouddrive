@@ -256,6 +256,23 @@ dialog#downloadOptionsDialog { overflow: auto; }
 .preview-stage audio { display: block; width: min(100%, 420px); margin: 24px auto; }
 .preview-stage.media-audio { background: #f5f7fb; touch-action: auto; }
 .preview-stage.media-pdf { background: #edf0f5; touch-action: auto; }
+.preview-stage.media-video { background: #101827; }
+.preview-stage.media-image { background: #101827; }
+/* Exclusive media modes so PDF never shows video chrome */
+.preview-stage.media-pdf > img,
+.preview-stage.media-pdf > video,
+.preview-stage.media-pdf > audio,
+.preview-stage.media-pdf .plyr { display: none !important; }
+.preview-stage.media-video > img,
+.preview-stage.media-video > audio,
+.preview-stage.media-video > iframe { display: none !important; }
+.preview-stage.media-audio > img,
+.preview-stage.media-audio > video,
+.preview-stage.media-audio > iframe { display: none !important; }
+.preview-stage.media-image > video,
+.preview-stage.media-image > audio,
+.preview-stage.media-image > iframe,
+.preview-stage.media-image .plyr { display: none !important; }
 .preview-stage .preview-pdf {
   display: block;
   width: 100%;
@@ -265,6 +282,7 @@ dialog#downloadOptionsDialog { overflow: auto; }
   border-radius: 8px;
   background: #fff;
 }
+.preview-stage.media-pdf .preview-pdf { display: block !important; }
 .preview-stage .plyr { width: 100%; max-width: 100%; max-height: 100%; --plyr-color-main: #496bea; }
 .preview-stage .plyr--video { height: 100%; }
 .preview-stage .plyr--video .plyr__video-wrapper { height: 100%; background: #000; }
