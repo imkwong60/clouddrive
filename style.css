@@ -19,7 +19,7 @@ button { cursor: pointer; }
 .brand-logo { flex: 0 0 40px; width: 40px; height: 40px; border-radius: 13px; }
 .brand strong, .provider-button strong, .provider-button small { display: block; }
 .brand strong { font-size: 17px; white-space: nowrap; }
-.provider-list { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: none; min-width: 0; margin-left: 0; }
+.provider-list { display: flex; flex-direction: column; gap: 8px; width: min(1100px, 100%); max-width: 1100px; min-width: 0; margin-left: auto; }
 .provider-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; width: 100%; }
 .connected-accounts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 8px; }
 .connected-account { min-width: 0; }
@@ -28,91 +28,6 @@ button { cursor: pointer; }
 .provider-actions .provider-button { min-height: 54px; }
 .provider-list .add-account-button { border-style: dashed; opacity: 0.92; }
 .provider-list .add-account-button:hover { opacity: 1; border-color: #aebbe2; background: #f9faff; }
-
-/* Desktop: fill space between brand and upload; mobile keeps rules in max-width: 680px */
-@media (min-width: 681px) {
-  .topbar { gap: 8px; margin-bottom: 14px; }
-  .topbar-first-row { gap: 12px; align-items: start; }
-  .provider-list {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    width: 100%;
-    max-width: none;
-    min-width: 0;
-    margin: 0;
-  }
-  .provider-actions {
-    display: flex;
-    flex-wrap: nowrap;
-    align-items: stretch;
-    gap: 6px;
-    width: 100%;
-  }
-  .provider-actions .provider-button {
-    flex: 1 1 0;
-    min-width: 0;
-    min-height: 38px;
-    padding: 5px 8px;
-    gap: 7px;
-  }
-  .provider-actions .all-button { flex: 1.15 1 0; }
-  .provider-list .add-account-button {
-    flex: 0.85 1 0;
-    min-width: 0;
-    opacity: 0.9;
-  }
-  .provider-actions .provider-mark {
-    flex-basis: 24px;
-    width: 24px;
-    height: 24px;
-    border-radius: 7px;
-    font-size: 11px;
-  }
-  .provider-actions .provider-button strong { font-size: 11px; }
-  .provider-actions .provider-button small { max-width: 100%; margin-top: 1px; font-size: 9px; }
-  .connected-accounts {
-    display: flex;
-    flex-wrap: nowrap;
-    gap: 6px;
-    width: 100%;
-    overflow-x: auto;
-    overflow-y: hidden;
-    padding-bottom: 2px;
-    scrollbar-width: thin;
-  }
-  .connected-account {
-    flex: 1 1 0;
-    min-width: 148px;
-    max-width: none;
-  }
-  .connected-account .provider-button {
-    min-height: 42px;
-    padding: 5px 8px;
-    gap: 7px;
-  }
-  .connected-account .provider-mark {
-    flex-basis: 24px;
-    width: 24px;
-    height: 24px;
-    border-radius: 7px;
-    font-size: 11px;
-  }
-  .connected-account .provider-button strong { font-size: 11px; }
-  .connected-account .provider-button small {
-    max-width: 100%;
-    margin-top: 1px;
-    font-size: 9px;
-  }
-  .connected-account .provider-button .storage-info { font-size: 9px; }
-  .provider-tag {
-    max-width: 168px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    vertical-align: bottom;
-  }
-}
 .all-mark { color: #496bea; background: #eaf0ff; }
 .provider-button { display: flex; gap: 9px; align-items: center; min-width: 0; border: 1px solid #e5e9f1; border-radius: 11px; padding: 8px 10px; color: inherit; background: #fff; text-align: left; }
 .provider-button:hover, .provider-button.active { background: #f3f6ff; border-color: #e7ecfc; }
@@ -227,6 +142,48 @@ dialog#downloadOptionsDialog { overflow: auto; }
 .preview-stage { display: grid; width: 100%; height: min(62vh, 600px); min-height: 0; overflow: hidden; place-items: center; border-radius: 10px; background: #101827; touch-action: none; user-select: none; }
 .preview-stage[hidden] { display: none; }
 .preview-stage img { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; margin: 0; object-fit: contain; transform: translate(0, 0) scale(1); transform-origin: center; touch-action: none; user-select: none; -webkit-user-drag: none; will-change: transform; }
+.preview-video-wrap { position: relative; width: 100%; height: 100%; min-height: 0; display: grid; place-items: center; }
+.preview-video-wrap[hidden] { display: none; }
+.preview-video-wrap .plyr,
+.preview-video-wrap video { width: 100%; height: 100%; max-height: 100%; }
+.preview-video-wrap .plyr { --plyr-color-main: #496bea; border-radius: 10px; overflow: hidden; }
+.preview-video-wrap .plyr--video { background: #101827; }
+.preview-video-wrap .plyr__video-wrapper { background: #101827; }
+.preview-video-wrap video { transform: translateZ(0); backface-visibility: hidden; }
+.preview-stage.is-video { touch-action: manipulation; height: min(70vh, 720px); }
+.preview-stage.is-audio {
+  touch-action: manipulation;
+  height: auto;
+  min-height: 160px;
+  padding: 28px 20px 20px;
+  background: linear-gradient(160deg, #1a2438 0%, #101827 100%);
+}
+.preview-audio-wrap { width: min(520px, 100%); display: grid; gap: 18px; justify-items: center; }
+.preview-audio-wrap[hidden] { display: none; }
+.preview-audio-meta { display: grid; gap: 10px; justify-items: center; text-align: center; color: #e8eefc; }
+.preview-audio-icon {
+  display: grid; width: 56px; height: 56px; place-items: center; border-radius: 16px;
+  background: #496bea33; color: #9eb4ff; font-size: 26px;
+}
+.preview-audio-meta strong {
+  max-width: 100%; overflow: hidden; font-size: 14px; font-weight: 650;
+  text-overflow: ellipsis; white-space: nowrap;
+}
+.preview-audio-wrap .plyr {
+  width: 100%;
+  --plyr-color-main: #496bea;
+  --plyr-audio-controls-background: #1c273b;
+  --plyr-audio-control-color: #d7e0f5;
+}
+.preview-seek-hint {
+  position: absolute; z-index: 5; top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 10px 18px; border-radius: 999px;
+  background: rgba(16, 24, 39, 0.78); color: #fff;
+  font-size: 15px; font-weight: 650; pointer-events: none;
+  opacity: 0; transition: opacity .18s ease;
+}
+.preview-seek-hint.visible { opacity: 1; }
 .preview-actions, .preview-zoom-controls { display: flex; align-items: center; gap: 8px; }
 .preview-actions { justify-content: space-between; margin-top: 12px; }
 .preview-zoom-controls[hidden] { display: none; }
@@ -248,15 +205,8 @@ dialog#downloadOptionsDialog { overflow: auto; }
   .topbar { gap: 12px; margin-bottom: 16px; }
   .topbar-first-row { min-height: 40px; flex-direction: column; align-items: stretch; gap: 12px; }
   .brand-logo { flex-basis: 34px; width: 34px; height: 34px; }
-  .provider-list { flex: 0 0 auto; width: 100%; max-width: none; margin: 0; display: flex; flex-direction: column; gap: 8px; }
-  .provider-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; width: 100%; }
-  .connected-accounts {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
-    gap: 8px;
-    overflow: visible;
-  }
-  .connected-account { flex: none; width: auto; min-width: 0; max-width: none; }
+  .provider-list { flex: 0 0 auto; width: 100%; max-width: none; margin: 0; }
+  .connected-accounts { grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); }
   .provider-actions .provider-button { flex-direction: column; min-height: 76px; justify-content: center; gap: 4px; padding: 7px 4px; text-align: center; }
   .provider-actions .provider-details { width: 100%; }
   .provider-button { gap: 6px; padding: 8px; }
@@ -355,6 +305,10 @@ dialog#downloadOptionsDialog { overflow: auto; }
   dialog#previewDialog[open] form { top: max(12px, env(safe-area-inset-top)); right: 14px; }
   dialog#previewDialog[open] h2 { flex: 0 0 auto; max-width: calc(100% - 44px); padding-top: 3px; }
   dialog#previewDialog[open] .preview-stage { flex: 1 1 auto; height: auto; min-height: 0; border-radius: 8px; }
+  dialog#previewDialog[open] .preview-stage.is-video { height: auto; }
+  dialog#previewDialog[open] .preview-stage.is-audio { flex: 0 0 auto; height: auto; }
+  dialog#previewDialog[open] .preview-video-wrap,
+  dialog#previewDialog[open] .preview-video-wrap .plyr { height: 100%; }
   dialog#previewDialog[open] .preview-actions { flex: 0 0 auto; margin-bottom: 0; }
   dialog#previewDialog[open] .preview-zoom-controls { gap: 5px; }
 }
