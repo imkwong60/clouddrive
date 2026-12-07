@@ -85,6 +85,7 @@
     title: $("#providerTitle"),
     providerList: $("#providerList"),
     toast: $("#toastRegion"),
+    scrollTop: $("#scrollTopButton"),
     preview: $("#previewDialog"),
     previewName: $("#previewName"),
     previewStage: $("#previewStage"),
@@ -381,8 +382,18 @@
     startAccountAuth(account.provider, { accountId: account.id, reauth: true, email: account.email || "" });
   }
 
+  function clearTextSelection() {
+    try {
+      const selection = window.getSelection && window.getSelection();
+      if (selection && selection.removeAllRanges) selection.removeAllRanges();
+    } catch (error) {
+      /* ignore */
+    }
+  }
+
   function showAccountActions(account) {
     if (!account || ui.accountActions.open) return;
+    clearTextSelection();
     accountActionTarget = account;
     ui.accountActionsName.textContent = accountButtonLabel(account);
     ui.accountActions.showModal();
@@ -2501,14 +2512,20 @@
     const account = button && findAccount(button.dataset.accountId);
     if (!account) return;
     if (accountPress) window.clearTimeout(accountPress.timer);
+    clearTextSelection();
     const press = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, timer: 0 };
     press.timer = window.setTimeout(() => {
       if (accountPress !== press) return;
       accountPress = null;
+      clearTextSelection();
       suppressLongPressClick(press.pointerId);
       showAccountActions(account);
     }, 650);
     accountPress = press;
+  });
+  // Prevent iOS/Android long-press text selection / callout on account cards.
+  ui.providerList.addEventListener("selectstart", (event) => {
+    if (event.target.closest(".connected-account .provider-button")) event.preventDefault();
   });
   document.addEventListener("pointermove", (event) => {
     if (!accountPress || event.pointerId !== accountPress.pointerId) return;
@@ -2797,6 +2814,17 @@
   if (authError) {
     toast("帳戶連結失敗，請檢查 OAuth 設定後再試。", true);
     window.history.replaceState({}, document.title, window.location.pathname + window.location.hash);
+  }
+  if (ui.scrollTop) {
+    const updateScrollTopButton = () => {
+      const scrolled = window.scrollY > 280 || document.documentElement.scrollTop > 280;
+      ui.scrollTop.hidden = !scrolled;
+    };
+    ui.scrollTop.addEventListener("click", () => {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+    window.addEventListener("scroll", updateScrollTopButton, { passive: true });
+    updateScrollTopButton();
   }
   updateHeader();
   updateBreadcrumbs();
