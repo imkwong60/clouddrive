@@ -9,7 +9,9 @@
   <title>雲盤本本</title>
   <link rel="manifest" href="./manifest.json">
   <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./plyr.css">
   <script src="./zip.js" defer></script>
+  <script src="./plyr.min.js" defer></script>
   <script src="./app.js" defer></script>
 </head>
 <body>
@@ -35,7 +37,16 @@
             <button class="button button-outline" id="downloadSelectedButton" type="button" disabled>下載所選</button>
             <button class="button button-outline button-danger-soft" id="deleteSelectedButton" type="button" disabled title="刪除所選">🗑 刪除</button>
             <button class="button button-outline" id="newFolderButton" type="button" disabled>＋ 新資料夾</button>
-            <label class="sort-control">
+            <label class="sort-control sort-control-order">
+              <span class="sr-only">排序</span>
+              <select id="sortSelect" class="button button-outline sort-select" aria-label="排序方式">
+                <option value="type">排序：類型</option>
+                <option value="name">排序：名稱</option>
+                <option value="date">排序：修改時間</option>
+                <option value="size">排序：大小</option>
+              </select>
+            </label>
+            <label class="sort-control type-filter-control">
               <span class="sr-only">類型篩選</span>
               <select id="typeFilterSelect" class="button button-outline sort-select" aria-label="類型篩選">
                 <option value="">類型：全部</option>
@@ -48,17 +59,7 @@
                 <option value="試算表">類型：試算表</option>
                 <option value="簡報">類型：簡報</option>
                 <option value="ZIP">類型：ZIP</option>
-                <option value="壓縮檔">類型：壓縮檔</option>
                 <option value="其他">類型：其他</option>
-              </select>
-            </label>
-            <label class="sort-control">
-              <span class="sr-only">排序</span>
-              <select id="sortSelect" class="button button-outline sort-select" aria-label="排序方式">
-                <option value="type">排序：類型</option>
-                <option value="name">排序：名稱</option>
-                <option value="date">排序：修改時間</option>
-                <option value="size">排序：大小</option>
               </select>
             </label>
             <div class="navigation-actions">
@@ -93,7 +94,11 @@
   <dialog id="previewDialog" aria-labelledby="previewName">
     <form method="dialog"><button class="icon-button dialog-close" aria-label="關閉">×</button></form>
     <h2 id="previewName">檔案預覽</h2>
-    <div class="preview-stage" id="previewStage" hidden><img id="previewImage" alt="" draggable="false"></div>
+    <div class="preview-stage" id="previewStage" hidden>
+      <img id="previewImage" alt="" draggable="false" hidden>
+      <video id="previewVideo" playsinline crossorigin="use-credentials" hidden></video>
+      <audio id="previewAudio" crossorigin="use-credentials" hidden></audio>
+    </div>
     <p id="previewMessage"></p>
     <div class="preview-actions">
       <div class="preview-zoom-controls" id="previewZoomControls" hidden>
