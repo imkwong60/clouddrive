@@ -116,6 +116,15 @@
     <p>任何持有此連結的人都可以檢視檔案。請只分享給信任的人。</p>
     <div class="share-link-row"><input id="shareLinkInput" type="text" readonly aria-label="分享連結"><button class="button button-primary" id="copyShareLinkButton" type="button">複製連結</button></div>
   </dialog>
+  <dialog id="confirmDialog" aria-labelledby="confirmDialogTitle">
+    <form method="dialog"><button class="icon-button dialog-close" aria-label="關閉">×</button></form>
+    <h2 id="confirmDialogTitle">請確認</h2>
+    <p id="confirmDialogMessage"></p>
+    <div class="dialog-actions">
+      <button class="button button-outline" id="confirmDialogCancel" type="button">取消</button>
+      <button class="button button-primary" id="confirmDialogOk" type="button">確定</button>
+    </div>
+  </dialog>
   <dialog id="accountActionsDialog" aria-labelledby="accountActionsTitle">
     <form method="dialog"><button class="icon-button dialog-close" aria-label="關閉">×</button></form>
     <h2 id="accountActionsTitle">管理雲端帳戶</h2>
