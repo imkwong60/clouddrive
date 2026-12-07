@@ -33,7 +33,10 @@
     downloading: false,
     pendingUpload: null,
     pendingDownload: null,
-    storage: {}
+    storage: {},
+    sortBy: "type",
+    sortDir: 1,
+    typeFilter: ""
   };
   const $ = (selector) => document.querySelector(selector);
   const ui = {
@@ -74,6 +77,9 @@
     selectAll: $("#selectAllButton"),
     clearSelection: $("#clearSelectionButton"),
     downloadSelected: $("#downloadSelectedButton"),
+    deleteSelected: $("#deleteSelectedButton"),
+    sortSelect: $("#sortSelect"),
+    typeFilterSelect: $("#typeFilterSelect"),
     loadMore: $("#loadMoreButton"),
     back: $("#backButton"),
     title: $("#providerTitle"),
@@ -83,11 +89,6 @@
     previewName: $("#previewName"),
     previewStage: $("#previewStage"),
     previewImage: $("#previewImage"),
-    previewVideoWrap: $("#previewVideoWrap"),
-    previewVideo: $("#previewVideo"),
-    previewAudioWrap: $("#previewAudioWrap"),
-    previewAudio: $("#previewAudio"),
-    previewAudioTitle: $("#previewAudioTitle"),
     previewMessage: $("#previewMessage"),
     previewDownload: $("#previewDownload"),
     previewZoomControls: $("#previewZoomControls"),
@@ -121,9 +122,6 @@
     pinch: null,
     drag: null
   };
-  let previewPlayer = null;
-  let videoSeekHintTimer = 0;
-  let videoLastTap = { time: 0, x: 0 };
   let fileDragDepth = 0;
   let accountActionTarget = null;
   let accountPress = null;
@@ -647,6 +645,7 @@
       const targetAccounts = view.viewAccountId === "all"
         ? accounts
         : [findAccount(view.viewAccountId)].filter(Boolean);
+      const listFolderId = view.viewAccountId === "all" ? "root" : view.folderId;
       const requestedAccounts = options.more
         ? targetAccounts.filter((account) => state.nextPageToken && state.nextPageToken[account.id])
         : targetAccounts;
@@ -656,7 +655,7 @@
             account,
             page: await requestAccountList(
               account.id,
-              view.folderId,
+              listFolderId,
               view.search,
               options.more ? state.nextPageToken[account.id] : ""
             )
@@ -795,8 +794,36 @@
   }
 
   function compareItems(first, second) {
-    const categoryOrder = FILE_CATEGORIES.indexOf(fileCategory(first)) - FILE_CATEGORIES.indexOf(fileCategory(second));
-    return categoryOrder || first.name.localeCompare(second.name, undefined, { sensitivity: "base" });
+    const dir = state.sortDir < 0 ? -1 : 1;
+    const byName = () => first.name.localeCompare(second.name, undefined, { sensitivity: "base" });
+    if (state.sortBy === "type") {
+      const categoryOrder = FILE_CATEGORIES.indexOf(fileCategory(first)) - FILE_CATEGORIES.indexOf(fileCategory(second));
+      return categoryOrder || byName();
+    }
+    if (state.sortBy === "name") return byName() * dir;
+    if (state.sortBy === "date") {
+      const a = first.modifiedTime ? new Date(first.modifiedTime).getTime() : 0;
+      const b = second.modifiedTime ? new Date(second.modifiedTime).getTime() : 0;
+      return ((a - b) || byName()) * dir;
+    }
+    if (state.sortBy === "size") {
+      const a = first.isFolder ? -1 : (Number(first.size) || 0);
+      const b = second.isFolder ? -1 : (Number(second.size) || 0);
+      return ((a - b) || byName()) * dir;
+    }
+    return byName();
+  }
+
+  function getVisibleItems() {
+    const items = state.typeFilter
+      ? state.items.filter((item) => fileCategory(item) === state.typeFilter)
+      : state.items.slice();
+    return items;
+  }
+
+  function applySortAndRender() {
+    state.items.sort(compareItems);
+    renderItems();
   }
 
   function makeButton(label, action, className = "") {
@@ -810,7 +837,11 @@
 
   function renderItems() {
     ui.rows.replaceChildren();
-    for (const item of state.items) {
+    const visible = getVisibleItems();
+    if (state.typeFilter) {
+      ui.resultCount.textContent = visible.length + " / " + state.items.length + " 個項目";
+    }
+    for (const item of visible) {
       const category = fileCategory(item);
       const account = findAccount(item.accountId) || { id: item.accountId, provider: item.provider, email: "" };
       const row = document.createElement("tr");
@@ -1235,29 +1266,71 @@
   }
 
   function updateSelection() {
-    ui.rows.querySelectorAll("[data-select]:checked").forEach((checkbox) => {
-      const item = selectedItemFromCheckbox(checkbox);
-      if (item) state.selected.set(checkbox.dataset.select, item);
+    // Rebuild selection from currently rendered checkboxes + keep keys still checked
+    const checkedKeys = new Set();
+    ui.rows.querySelectorAll("[data-select]").forEach((checkbox) => {
+      const key = checkbox.dataset.select;
+      if (checkbox.checked) {
+        checkedKeys.add(key);
+        const item = selectedItemFromCheckbox(checkbox);
+        if (item) state.selected.set(key, item);
+      } else {
+        state.selected.delete(key);
+      }
     });
     ui.selectionCount.textContent = String(state.selected.size);
-    const allLoadedSelected = state.items.length > 0 && state.items.every((item) => state.selected.has(selectionKey(item.accountId, item.id)));
-    ui.selectAll.disabled = state.items.length === 0 || allLoadedSelected;
+    const visible = getVisibleItems();
+    const allVisibleSelected = visible.length > 0 && visible.every((item) => state.selected.has(selectionKey(item.accountId, item.id)));
+    ui.selectAll.disabled = visible.length === 0 || allVisibleSelected;
     ui.clearSelection.disabled = state.selected.size === 0;
     ui.downloadSelected.disabled = state.downloading || state.selected.size === 0;
+    if (ui.deleteSelected) {
+      ui.deleteSelected.disabled = state.uploading || state.downloading || state.selected.size === 0;
+    }
     const accountIds = new Set(Array.from(state.selected.values()).map((item) => item.accountId));
     const movable = accountIds.size === 1 && state.viewAccountId !== "all" && accountIds.has(state.viewAccountId);
     ui.move.disabled = !movable || state.selected.size === 0 || !findAccount(state.viewAccountId);
   }
 
+  async function deleteSelectedItems() {
+    const entries = Array.from(state.selected.values());
+    if (!entries.length) {
+      toast("請先勾選要刪除的項目。", true);
+      return;
+    }
+    if (!window.confirm("確定要刪除已選取的 " + entries.length + " 個項目？此操作可能無法復原。")) return;
+    const failures = [];
+    let deleted = 0;
+    for (const entry of entries) {
+      try {
+        await mutate("delete", { id: entry.id }, entry.accountId);
+        state.selected.delete(selectionKey(entry.accountId, entry.id));
+        deleted += 1;
+      } catch (error) {
+        failures.push({ name: entry.name || entry.id, error });
+      }
+    }
+    updateSelection();
+    await loadFiles();
+    await refreshStorageInfo();
+    if (failures.length) {
+      toast((deleted ? "已刪除 " + deleted + " 個；" : "刪除失敗；") + failures.map((f) => "「" + f.name + "」：" + f.error.message).join("；"), true);
+    } else {
+      toast(deleted > 1 ? deleted + " 個項目已刪除。" : "檔案已刪除。");
+    }
+  }
+
   function selectAllLoaded() {
-    for (const item of state.items) state.selected.set(selectionKey(item.accountId, item.id), {
-      id: item.id,
-      accountId: item.accountId,
-      provider: item.provider,
-      name: item.name,
-      isFolder: item.isFolder,
-      size: Number(item.size) || 0
-    });
+    for (const item of getVisibleItems()) {
+      state.selected.set(selectionKey(item.accountId, item.id), {
+        id: item.id,
+        accountId: item.accountId,
+        provider: item.provider,
+        name: item.name,
+        isFolder: item.isFolder,
+        size: Number(item.size) || 0
+      });
+    }
     ui.rows.querySelectorAll("[data-select]").forEach((checkbox) => { checkbox.checked = true; });
     updateSelection();
   }
@@ -1391,191 +1464,17 @@
     }
   }
 
-  function isBrowserPlayableVideo(item) {
-    if (!item || item.isFolder) return false;
-    const mime = (item.mimeType || "").toLowerCase();
-    const name = String(item.name || "").toLowerCase();
-    const extensionMatch = name.match(/\.([^.]+)$/);
-    const ext = extensionMatch ? extensionMatch[1] : "";
-    if (mime === "video/mp4" || mime === "video/webm" || mime === "video/ogg" || mime === "video/quicktime") return true;
-    return ["mp4", "m4v", "webm", "ogv", "ogg", "mov"].includes(ext);
-  }
-
-  function isBrowserPlayableAudio(item) {
-    if (!item || item.isFolder) return false;
-    const mime = (item.mimeType || "").toLowerCase();
-    const name = String(item.name || "").toLowerCase();
-    const extensionMatch = name.match(/\.([^.]+)$/);
-    const ext = extensionMatch ? extensionMatch[1] : "";
-    if (mime.startsWith("audio/") && /mp3|mpeg|mp4|aac|m4a|ogg|opus|wav|wave|flac|x-m4a|x-wav/.test(mime)) return true;
-    return ["mp3", "m4a", "aac", "ogg", "opus", "wav", "flac", "oga"].includes(ext);
-  }
-
-  function destroyPreviewPlayer() {
-    if (previewPlayer) {
-      try { previewPlayer.destroy(); } catch (error) {
-        console.warn("Could not destroy media player:", error);
-      }
-      previewPlayer = null;
-    }
-    if (ui.previewVideo) {
-      ui.previewVideo.pause();
-      ui.previewVideo.removeAttribute("src");
-      ui.previewVideo.load();
-    }
-    if (ui.previewAudio) {
-      ui.previewAudio.pause();
-      ui.previewAudio.removeAttribute("src");
-      ui.previewAudio.load();
-    }
-    window.clearTimeout(videoSeekHintTimer);
-    videoLastTap = { time: 0, x: 0 };
-  }
-
-  function showVideoSeekHint(deltaSeconds) {
-    if (!ui.previewVideoWrap) return;
-    let hint = ui.previewVideoWrap.querySelector(".preview-seek-hint");
-    if (!hint) {
-      hint = document.createElement("div");
-      hint.className = "preview-seek-hint";
-      ui.previewVideoWrap.append(hint);
-    }
-    hint.textContent = (deltaSeconds > 0 ? "+" : "") + deltaSeconds + " 秒";
-    hint.classList.add("visible");
-    window.clearTimeout(videoSeekHintTimer);
-    videoSeekHintTimer = window.setTimeout(() => hint.classList.remove("visible"), 650);
-  }
-
-  function seekPreviewVideo(deltaSeconds) {
-    const video = ui.previewVideo;
-    if (!video || !Number.isFinite(video.duration) || video.duration <= 0) return;
-    const next = Math.max(0, Math.min(video.duration, video.currentTime + deltaSeconds));
-    video.currentTime = next;
-    if (previewPlayer) previewPlayer.currentTime = next;
-    showVideoSeekHint(deltaSeconds);
-  }
-
-  function onVideoDoubleTap(event) {
-    if (event.button != null && event.button !== 0) return;
-    const now = Date.now();
-    const x = event.clientX != null ? event.clientX : (event.changedTouches && event.changedTouches[0] ? event.changedTouches[0].clientX : 0);
-    const isDouble = now - videoLastTap.time < 320 && Math.abs(x - videoLastTap.x) < 80;
-    videoLastTap = { time: now, x };
-    if (!isDouble) return;
-    event.preventDefault();
-    event.stopPropagation();
-    const rect = ui.previewVideoWrap.getBoundingClientRect();
-    seekPreviewVideo(x < rect.left + rect.width / 2 ? -10 : 10);
-  }
-
-  function plyrBaseOptions(extraControls) {
-    return {
-      controls: extraControls,
-      settings: ["speed"],
-      speed: { selected: 1, options: [0.75, 1, 1.25, 1.5, 2] },
-      seekTime: 10,
-      keyboard: { focused: true, global: false },
-      tooltips: { controls: false, seek: true },
-      storage: { enabled: false },
-      invertTime: false,
-      hideControls: true
-    };
-  }
-
-  function initPreviewVideoPlayer(url) {
-    destroyPreviewPlayer();
-    if (!ui.previewVideo) return;
-    ui.previewVideo.removeAttribute("crossorigin");
-    ui.previewVideo.preload = "metadata";
-    ui.previewVideo.playsInline = true;
-    if (typeof Plyr === "undefined") {
-      ui.previewVideo.controls = true;
-      ui.previewVideo.src = url;
-      return;
-    }
-    ui.previewVideo.controls = false;
-    ui.previewVideo.src = url;
-    previewPlayer = new Plyr(ui.previewVideo, {
-      ...plyrBaseOptions([
-        "play-large", "play", "progress", "current-time", "duration",
-        "mute", "volume", "settings", "fullscreen"
-      ]),
-      fullscreen: { enabled: true, fallback: true, iosNative: true },
-      ratio: null,
-      autopause: true,
-      resetOnEnd: false
-    });
-    const media = previewPlayer.media || ui.previewVideo;
-    media.addEventListener("dblclick", onVideoDoubleTap);
-    media.addEventListener("pointerup", (event) => {
-      if (event.pointerType === "touch") onVideoDoubleTap(event);
-    });
-  }
-
-  function initPreviewAudioPlayer(url) {
-    destroyPreviewPlayer();
-    if (!ui.previewAudio) return;
-    ui.previewAudio.removeAttribute("crossorigin");
-    ui.previewAudio.preload = "metadata";
-    if (typeof Plyr === "undefined") {
-      ui.previewAudio.controls = true;
-      ui.previewAudio.src = url;
-      return;
-    }
-    ui.previewAudio.controls = false;
-    ui.previewAudio.src = url;
-    previewPlayer = new Plyr(ui.previewAudio, plyrBaseOptions([
-      "play-large", "play", "progress", "current-time", "duration",
-      "mute", "volume", "settings"
-    ]));
-  }
-
   function preview(item) {
-    destroyPreviewPlayer();
-    const imageUrl = cloudUrl(item.accountId, "preview", item.id);
-    const mediaUrl = cloudUrl(item.accountId, "download", item.id);
-    const category = fileCategory(item);
-    const isImage = category === "圖片";
-    const isVideo = category === "影片" && isBrowserPlayableVideo(item);
-    const isAudio = category === "音訊" && isBrowserPlayableAudio(item);
-
+    const url = cloudUrl(item.accountId, "preview", item.id);
     ui.previewName.textContent = item.name;
-    ui.previewDownload.href = mediaUrl;
-    ui.previewDownload.download = item.name || "";
-
-    ui.previewImage.hidden = !isImage;
-    if (ui.previewVideoWrap) ui.previewVideoWrap.hidden = !isVideo;
-    if (ui.previewAudioWrap) ui.previewAudioWrap.hidden = !isAudio;
-    ui.previewStage.hidden = !(isImage || isVideo || isAudio);
-    ui.previewStage.classList.toggle("is-video", isVideo);
-    ui.previewStage.classList.toggle("is-audio", isAudio);
-    ui.previewZoomControls.hidden = !isImage;
-
-    if (isImage) {
-      ui.previewImage.alt = item.name;
-      ui.previewImage.src = imageUrl;
-      ui.previewMessage.textContent = "";
-      resetPreviewZoom();
-    } else if (isVideo) {
-      ui.previewImage.src = "";
-      ui.previewMessage.textContent = "雙擊左半 −10 秒、右半 +10 秒；可拖曳進度條。";
-      initPreviewVideoPlayer(mediaUrl);
-    } else if (isAudio) {
-      ui.previewImage.src = "";
-      if (ui.previewAudioTitle) ui.previewAudioTitle.textContent = item.name;
-      ui.previewMessage.textContent = "可拖曳進度條；支援倍速播放。";
-      initPreviewAudioPlayer(mediaUrl);
-    } else {
-      ui.previewImage.src = "";
-      if (category === "影片") {
-        ui.previewMessage.textContent = "此影片格式（如 MKV / RMVB）瀏覽器無法直接播放。請下載後用本機播放器開啟。";
-      } else if (category === "音訊") {
-        ui.previewMessage.textContent = "此音訊格式瀏覽器無法直接播放。請下載後用本機播放器開啟。";
-      } else {
-        ui.previewMessage.textContent = "此檔案類型不支援直接預覽，請下載檔案。";
-      }
-    }
-
+    ui.previewDownload.href = cloudUrl(item.accountId, "download", item.id);
+    ui.previewImage.hidden = fileCategory(item) !== "圖片";
+    ui.previewStage.hidden = ui.previewImage.hidden;
+    ui.previewImage.alt = item.name;
+    ui.previewImage.src = ui.previewImage.hidden ? "" : url;
+    ui.previewMessage.textContent = ui.previewImage.hidden ? "此檔案類型不支援直接預覽，請下載檔案。" : "";
+    ui.previewZoomControls.hidden = ui.previewImage.hidden;
+    resetPreviewZoom();
     ui.preview.showModal();
   }
 
@@ -1628,7 +1527,6 @@
   }
 
   function onPreviewPointerDown(event) {
-    if (ui.previewStage.classList.contains("is-video") || ui.previewStage.classList.contains("is-audio") || ui.previewImage.hidden) return;
     if (event.pointerType === "mouse" && event.button !== 0) return;
     ui.previewStage.setPointerCapture(event.pointerId);
     previewZoom.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -2608,6 +2506,24 @@
   ui.selectAll.addEventListener("click", selectAllLoaded);
   ui.clearSelection.addEventListener("click", clearSelection);
   ui.downloadSelected.addEventListener("click", openSelectedDownloadOptions);
+  if (ui.deleteSelected) ui.deleteSelected.addEventListener("click", () => { deleteSelectedItems(); });
+  if (ui.sortSelect) {
+    ui.sortSelect.value = state.sortBy;
+    ui.sortSelect.addEventListener("change", () => {
+      state.sortBy = ui.sortSelect.value || "type";
+      state.sortDir = state.sortBy === "date" || state.sortBy === "size" ? -1 : 1;
+      applySortAndRender();
+    });
+  }
+  if (ui.typeFilterSelect) {
+    ui.typeFilterSelect.value = state.typeFilter;
+    ui.typeFilterSelect.addEventListener("change", () => {
+      state.typeFilter = ui.typeFilterSelect.value || "";
+      state.selected.clear();
+      renderItems();
+      updateSelection();
+    });
+  }
   ui.downloadDialog.addEventListener("close", resetDownloadOptions);
   ui.downloadDialog.addEventListener("cancel", (event) => {
     if (state.downloading) event.preventDefault();
@@ -2696,10 +2612,6 @@
   ui.zoomReset.addEventListener("click", resetPreviewZoom);
   ui.preview.addEventListener("close", () => {
     resetPreviewZoom();
-    destroyPreviewPlayer();
-    ui.previewStage.classList.remove("is-video", "is-audio");
-    if (ui.previewVideoWrap) ui.previewVideoWrap.hidden = true;
-    if (ui.previewAudioWrap) ui.previewAudioWrap.hidden = true;
   });
   document.addEventListener("gesturestart", (event) => {
     if (event.cancelable) event.preventDefault();
