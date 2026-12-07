@@ -93,6 +93,10 @@
     previewVideo: $("#previewVideo"),
     previewAudio: $("#previewAudio"),
     previewPdf: $("#previewPdf"),
+    previewDocFrame: $("#previewDocFrame"),
+    previewSheet: $("#previewSheet"),
+    sheetTabs: $("#sheetTabs"),
+    sheetScroll: $("#sheetScroll"),
     previewMessage: $("#previewMessage"),
     previewDownload: $("#previewDownload"),
     previewZoomControls: $("#previewZoomControls"),
@@ -1633,6 +1637,7 @@
   }
 
   let previewPlayer = null;
+  let previewToken = 0;
 
   function destroyPreviewPlayer() {
     if (!previewPlayer) return;
@@ -1682,9 +1687,20 @@
       ui.previewPdf.removeAttribute("src");
       ui.previewPdf.hidden = true;
     }
-    if (ui.previewStage) {
-      ui.previewStage.classList.remove("media-audio", "media-pdf", "media-video", "media-image");
+    previewToken += 1; // 讓尚未完成的 Word / Excel 載入結果失效
+    if (ui.previewDocFrame) {
+      ui.previewDocFrame.removeAttribute("srcdoc");
+      ui.previewDocFrame.hidden = true;
     }
+    if (ui.previewSheet) {
+      ui.previewSheet.hidden = true;
+      ui.sheetTabs.replaceChildren();
+      ui.sheetScroll.replaceChildren();
+    }
+    if (ui.previewStage) {
+      ui.previewStage.classList.remove("media-audio", "media-pdf", "media-video", "media-image", "media-doc");
+    }
+    ui.preview.classList.remove("is-doc");
   }
 
   function createPreviewPlayer(media, mediaType) {
@@ -1713,20 +1729,157 @@
     });
   }
 
+  // ---- Word / Excel 預覽（函式庫於第一次需要時才載入）----
+  const OFFICE_PREVIEW_MAX_BYTES = 25 * 1024 * 1024;
+  const SHEET_MAX_ROWS = 1000;
+  const SHEET_MAX_COLS = 60;
+  const scriptLoaders = {};
+
+  function loadScriptOnce(src) {
+    if (!scriptLoaders[src]) {
+      scriptLoaders[src] = new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = src;
+        script.onload = resolve;
+        script.onerror = () => {
+          delete scriptLoaders[src];
+          script.remove();
+          reject(new Error("無法載入預覽元件（" + src + "）。"));
+        };
+        document.head.append(script);
+      });
+    }
+    return scriptLoaders[src];
+  }
+
+  function officeKind(item) {
+    const extension = fileExtension(item);
+    const mimeType = String(item.mimeType || item.mime || "").toLowerCase();
+    if (extension === "docx" || mimeType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document") return "docx";
+    if (["xlsx", "xlsm", "xls", "csv", "ods"].includes(extension) ||
+        mimeType === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" ||
+        mimeType === "application/vnd.ms-excel" || mimeType === "text/csv") return "sheet";
+    return "";
+  }
+
+  function isMobileViewport() {
+    return window.matchMedia("(max-width: 680px)").matches;
+  }
+
+  async function fetchPreviewBuffer(item, downloadUrl) {
+    if (Number(item.size) > OFFICE_PREVIEW_MAX_BYTES) {
+      throw new Error("檔案超過 25 MB，請下載後開啟。");
+    }
+    const response = await fetch(downloadUrl, { credentials: "same-origin" });
+    if (!response.ok) throw new Error("讀取檔案失敗（" + response.status + "）。");
+    const buffer = await response.arrayBuffer();
+    if (buffer.byteLength > OFFICE_PREVIEW_MAX_BYTES) throw new Error("檔案超過 25 MB，請下載後開啟。");
+    return buffer;
+  }
+
+  async function renderDocx(item, downloadUrl, token) {
+    const [buffer] = await Promise.all([
+      fetchPreviewBuffer(item, downloadUrl),
+      loadScriptOnce("./mammoth.browser.min.js")
+    ]);
+    if (token !== previewToken) return;
+    if (typeof mammoth === "undefined") throw new Error("Word 預覽元件載入失敗。");
+    const result = await mammoth.convertToHtml({ arrayBuffer: buffer });
+    if (token !== previewToken) return;
+    // 放進沒有任何權限的 sandbox iframe：文件內容無法執行程式，樣式也不會影響本頁。
+    ui.previewDocFrame.srcdoc =
+      '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
+      '<style>body{margin:0;padding:20px;background:#fff;color:#17243b;font:15px/1.7 system-ui,-apple-system,"Noto Sans TC","Microsoft JhengHei",sans-serif;overflow-wrap:anywhere}' +
+      'img{max-width:100%;height:auto}table{border-collapse:collapse;max-width:100%}td,th{border:1px solid #ccd3df;padding:4px 8px;vertical-align:top}' +
+      'h1,h2,h3{line-height:1.35}a{color:#496bea}</style>' +
+      (result.value || "<p>（此文件沒有可顯示的內容）</p>");
+    ui.previewDocFrame.hidden = false;
+    ui.previewMessage.textContent = result.messages && result.messages.length
+      ? "部分格式已簡化顯示；完整排版請下載後開啟。"
+      : "簡化預覽，完整排版請下載後開啟。";
+  }
+
+  function showSheet(workbook, index) {
+    const name = workbook.SheetNames[index];
+    const rows = XLSX.utils.sheet_to_json(workbook.Sheets[name], { header: 1, raw: false, defval: "", blankrows: false });
+    const table = document.createElement("table");
+    table.className = "sheet-table";
+    const shownRows = rows.slice(0, SHEET_MAX_ROWS);
+    const colCount = Math.min(SHEET_MAX_COLS, shownRows.reduce((max, row) => Math.max(max, row.length), 0));
+    shownRows.forEach((row, rowIndex) => {
+      const tr = document.createElement("tr");
+      const head = document.createElement("th");
+      head.textContent = rowIndex + 1;
+      tr.append(head);
+      for (let c = 0; c < colCount; c++) {
+        const td = document.createElement("td");
+        td.textContent = row[c] == null ? "" : String(row[c]);
+        tr.append(td);
+      }
+      table.append(tr);
+    });
+    ui.sheetScroll.replaceChildren(table);
+    ui.sheetScroll.scrollTo(0, 0);
+    ui.sheetTabs.querySelectorAll("button").forEach((button, i) => {
+      button.setAttribute("aria-selected", String(i === index));
+    });
+    const clipped = rows.length > SHEET_MAX_ROWS || rows.some((row) => row.length > SHEET_MAX_COLS);
+    ui.previewMessage.textContent = (clipped
+      ? "僅顯示前 " + SHEET_MAX_ROWS + " 列、" + SHEET_MAX_COLS + " 欄；"
+      : "") + "簡化預覽（只顯示儲存格文字），完整內容請下載後開啟。";
+  }
+
+  async function renderSheet(item, downloadUrl, token) {
+    const [buffer] = await Promise.all([
+      fetchPreviewBuffer(item, downloadUrl),
+      loadScriptOnce("./xlsx.full.min.js")
+    ]);
+    if (token !== previewToken) return;
+    if (typeof XLSX === "undefined") throw new Error("Excel 預覽元件載入失敗。");
+    let workbook;
+    if (fileExtension(item) === "csv" || String(item.mimeType || "").toLowerCase() === "text/csv") {
+      const text = new TextDecoder("utf-8").decode(buffer).replace(/^\uFEFF/, "");
+      workbook = XLSX.read(text, { type: "string" });
+    } else {
+      workbook = XLSX.read(buffer, { type: "array" });
+    }
+    if (token !== previewToken) return;
+    if (!workbook.SheetNames.length) throw new Error("此檔案沒有工作表。");
+    workbook.SheetNames.forEach((sheetName, index) => {
+      const tab = document.createElement("button");
+      tab.type = "button";
+      tab.className = "sheet-tab";
+      tab.setAttribute("role", "tab");
+      tab.textContent = sheetName;
+      tab.addEventListener("click", () => showSheet(workbook, index));
+      ui.sheetTabs.append(tab);
+    });
+    ui.sheetTabs.hidden = workbook.SheetNames.length < 2;
+    ui.previewSheet.hidden = false;
+    showSheet(workbook, 0);
+  }
+
   function preview(item) {
     const category = fileCategory(item);
+    const office = officeKind(item);
+    const isImage = category === "圖片";
+    const isVideo = category === "影片";
+    const isAudio = category === "音訊";
+    const isPdf = category === "PDF";
+    const canPreview = isImage || isVideo || isAudio || isPdf || Boolean(office);
+
+    // 手機上不支援預覽的檔案：不開全螢幕視窗，直接提示。
+    if (!canPreview && isMobileViewport()) {
+      toast("「" + item.name + "」不支援預覽，請改用下載。");
+      return;
+    }
+
     const url = cloudUrl(item.accountId, "preview", item.id);
     const downloadUrl = cloudUrl(item.accountId, "download", item.id);
     ui.previewName.textContent = item.name;
     ui.previewDownload.href = downloadUrl;
     stopPreviewMedia();
     resetPreviewZoom();
-
-    const isImage = category === "圖片";
-    const isVideo = category === "影片";
-    const isAudio = category === "音訊";
-    const isPdf = category === "PDF";
-    const canPreview = isImage || isVideo || isAudio || isPdf;
 
     ui.previewStage.hidden = !canPreview;
     ui.previewZoomControls.hidden = !isImage;
@@ -1754,6 +1907,17 @@
       ui.previewStage.classList.add("media-pdf");
       ui.previewPdf.hidden = false;
       ui.previewPdf.src = url;
+    } else if (office) {
+      ui.previewStage.classList.add("media-doc");
+      ui.preview.classList.add("is-doc");
+      ui.previewMessage.textContent = "正在載入預覽…";
+      const token = previewToken;
+      const task = office === "docx" ? renderDocx : renderSheet;
+      task(item, downloadUrl, token).catch((error) => {
+        if (token !== previewToken) return;
+        ui.previewStage.hidden = true;
+        ui.previewMessage.textContent = "無法預覽此檔案：" + (error && error.message ? error.message : "未知錯誤") + " 請下載後開啟。";
+      });
     }
 
     ui.preview.showModal();
