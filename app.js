@@ -606,10 +606,12 @@
 
   async function loadFiles(options = {}) {
     const loadId = ++state.loadId;
+    const listQuery = effectiveListQuery();
     const view = {
       viewAccountId: state.viewAccountId,
       folderId: state.folderId,
-      search: state.search
+      search: listQuery,
+      typeFilter: state.typeFilter
     };
     const firstPage = !options.more;
     if (firstPage) {
@@ -658,7 +660,7 @@
             page: await requestAccountList(
               account.id,
               listFolderId,
-              view.search,
+              listQuery,
               options.more ? state.nextPageToken[account.id] : ""
             )
           };
@@ -695,11 +697,28 @@
       renderItems();
       const totalPagesAvailable = Object.values(state.nextPageToken).some(Boolean);
       ui.loadMore.hidden = !totalPagesAvailable;
-      ui.summary.textContent = (state.search ? "搜尋結果" : "目前資料夾") + " · " + state.items.length + " 項";
+      const isSearchLike = Boolean(listQuery);
+      ui.summary.textContent = (isSearchLike ? "搜尋結果" : "目前資料夾") + " · " + state.items.length + " 項";
       ui.summary.hidden = false;
-      ui.resultCount.textContent = state.items.length + " 個項目";
-      if (!state.items.length) showPanel(state.search ? "找不到符合的檔案" : "這裡目前是空的", state.search ? "試試其他關鍵字。" : "你可以上傳檔案或建立資料夾。");
-      else ui.panel.hidden = true;
+      if (!state.typeFilter) {
+        ui.resultCount.textContent = state.items.length + " 個項目";
+      }
+      const visibleCount = getVisibleItems().length;
+      if (!state.items.length) {
+        showPanel(
+          isSearchLike ? "找不到符合的檔案" : "這裡目前是空的",
+          isSearchLike ? "試試其他關鍵字，或清除類型篩選。" : "你可以上傳檔案或建立資料夾。"
+        );
+      } else if (state.typeFilter && visibleCount === 0) {
+        showPanel(
+          "目前結果沒有「" + state.typeFilter + "」類型",
+          listQuery
+            ? "已依類型關鍵字搜尋；可改搜尋副檔名（例如 .mp3、.mp4）或清除類型篩選。"
+            : "目前資料夾／頁面沒有此類型。可搜尋副檔名，或開啟其他資料夾。"
+        );
+      } else {
+        ui.panel.hidden = true;
+      }
       if (failed.length) {
         setNotice("部分雲端暫時無法載入：" + failed.map((result) => {
           const label = accountButtonLabel(result.account);
@@ -728,10 +747,17 @@
           renderItems();
           ui.summary.textContent = "離線快取 · " + state.items.length + " 項";
           ui.summary.hidden = false;
-          ui.resultCount.textContent = state.items.length + " 個項目";
+          if (!state.typeFilter) {
+            ui.resultCount.textContent = state.items.length + " 個項目";
+          }
           ui.loadMore.hidden = true;
           setNotice("目前離線，這是 " + new Date(cached.savedAt).toLocaleString() + " 的快取清單。", "offline");
           if (!state.items.length) showPanel("離線快取是空的", "重新連線並開啟此資料夾後，清單才會儲存供離線查看。");
+          else if (state.typeFilter && getVisibleItems().length === 0) {
+            showPanel("離線快取中沒有「" + state.typeFilter + "」類型", "連線後重新篩選可取得較新結果。");
+          } else {
+            ui.panel.hidden = true;
+          }
         } else {
           state.items = [];
           ui.rows.replaceChildren();
@@ -776,34 +802,63 @@
     return value ? new Date(value).toLocaleDateString() : "—";
   }
 
+  function fileExtension(item) {
+    const fromName = String(item && item.name || "").match(/\.([^.]+)$/);
+    if (fromName) return fromName[1].toLowerCase();
+    const fromField = String(item && (item.fileExtension || item.extension) || "").replace(/^\./, "").toLowerCase();
+    return fromField;
+  }
+
   function fileCategory(item) {
     if (item.isFolder) return "資料夾";
-    const mimeType = (item.mimeType || "").toLowerCase();
-    const extensionMatch = String(item.name || "").match(/\.([^.]+)$/);
-    const extension = extensionMatch ? extensionMatch[1].toLowerCase() : "";
+    const mimeType = String(item.mimeType || item.mime || "").toLowerCase();
+    const extension = fileExtension(item);
     // Prefer extension when mime is generic/empty so filters find files from both providers.
-    const genericMime = !mimeType || mimeType === "application/octet-stream" || mimeType === "binary/octet-stream";
+    const genericMime = !mimeType || mimeType === "application/octet-stream" || mimeType === "binary/octet-stream" || mimeType === "application/octetstream";
     if (
-      (!genericMime && mimeType.startsWith("image/")) ||
+      (!genericMime && (mimeType.startsWith("image/") || /image|jpeg|png|gif|webp|heic|tiff|bmp|svg/.test(mimeType))) ||
       ["jpg", "jpeg", "jpe", "jfif", "png", "gif", "webp", "svg", "svgz", "heic", "heif", "bmp", "dib", "tif", "tiff", "avif", "ico", "raw", "cr2", "nef", "arw", "dng", "orf", "rw2"].includes(extension)
     ) return "圖片";
     if (
-      (!genericMime && mimeType.startsWith("video/")) ||
+      (!genericMime && (mimeType.startsWith("video/") || /video|mp4|quicktime|matroska|webm|x-msvideo|x-matroska/.test(mimeType))) ||
       ["mp4", "m4v", "mov", "qt", "avi", "mkv", "webm", "mpeg", "mpg", "mpe", "mp2", "wmv", "flv", "f4v", "3gp", "3g2", "ts", "mts", "m2ts", "vob", "ogv", "asf", "rm", "rmvb"].includes(extension)
     ) return "影片";
     if (
-      (!genericMime && mimeType.startsWith("audio/")) ||
+      (!genericMime && (mimeType.startsWith("audio/") || /audio|mpeg|mp3|m4a|aac|wav|flac|ogg|opus|x-wav|x-flac/.test(mimeType))) ||
       ["mp3", "m4a", "aac", "wav", "flac", "ogg", "opus", "wma", "aiff", "aif", "alac", "mid", "midi", "amr", "oga", "caf", "ape"].includes(extension)
     ) return "音訊";
     if (
       ["zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz", "lz", "lzma", "z", "cab", "iso", "jar", "apk"].includes(extension) ||
       /zip|x-rar|rar|7z|compress|archive|x-tar|gzip|x-xz|x-bzip|x-7z/.test(mimeType)
     ) return "ZIP";
-    if (mimeType === "application/pdf" || extension === "pdf") return "PDF";
+    if (mimeType === "application/pdf" || /pdf/.test(mimeType) || extension === "pdf") return "PDF";
     if (/spreadsheet|ms-excel|csv/.test(mimeType) || ["xls", "xlsx", "xlsm", "csv", "ods"].includes(extension)) return "試算表";
     if (/presentation|powerpoint/.test(mimeType) || ["ppt", "pptx", "odp"].includes(extension)) return "簡報";
     if (/^text\/|google-apps\.document|msword|wordprocessing|opendocument\.text|rtf/.test(mimeType) || ["doc", "docx", "txt", "rtf", "odt", "md"].includes(extension)) return "文件";
     return "其他";
+  }
+
+  // When only a type filter is active (no user search), query the API with common
+  // extensions so results are not limited to the current folder page.
+  // Leading dot matches the search behaviour that already works in this app (.mp3).
+  function typeFilterSearchQuery(type) {
+    switch (type) {
+      case "圖片": return ".jpg";
+      case "影片": return ".mp4";
+      case "音訊": return ".mp3";
+      case "ZIP": return ".zip";
+      case "PDF": return ".pdf";
+      case "文件": return ".docx";
+      case "試算表": return ".xlsx";
+      case "簡報": return ".pptx";
+      default: return "";
+    }
+  }
+
+  function effectiveListQuery() {
+    const userQuery = String(state.search || "").trim();
+    if (userQuery) return userQuery;
+    return typeFilterSearchQuery(state.typeFilter);
   }
 
   function compareItems(first, second) {
@@ -853,6 +908,8 @@
     const visible = getVisibleItems();
     if (state.typeFilter) {
       ui.resultCount.textContent = visible.length + " / " + state.items.length + " 個項目";
+    } else {
+      ui.resultCount.textContent = state.items.length ? state.items.length + " 個項目" : "—";
     }
     for (const item of visible) {
       const category = fileCategory(item);
@@ -2611,8 +2668,18 @@
     ui.typeFilterSelect.addEventListener("change", () => {
       state.typeFilter = ui.typeFilterSelect.value || "";
       state.selected.clear();
-      renderItems();
+      // Type filter used to only hide rows in the current page, so audio/video
+      // files outside the loaded folder never appeared. When a type maps to a
+      // search keyword and the user has not typed a query, search from root.
+      const typeQuery = typeFilterSearchQuery(state.typeFilter);
+      if (typeQuery && !String(state.search || "").trim()) {
+        state.folderId = "root";
+        state.folderName = "";
+        state.breadcrumbs = [];
+        updateBreadcrumbs();
+      }
       updateSelection();
+      loadFiles();
     });
   }
   ui.downloadDialog.addEventListener("close", resetDownloadOptions);
