@@ -14,7 +14,7 @@ button { cursor: pointer; }
 .app { min-height: 100vh; }
 .main { width: 100%; max-width: 1600px; min-width: 0; margin: 0 auto; padding: 28px clamp(20px, 4vw, 58px) 20px; }
 .topbar { display: flex; flex-direction: column; align-items: stretch; gap: 12px; margin-bottom: 24px; }
-.topbar-first-row { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 16px; }
+.topbar-first-row { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; align-items: center; gap: 16px; }
 .brand { display: flex; flex: 0 0 auto; align-items: center; gap: 12px; color: inherit; text-decoration: none; }
 .brand-logo { flex: 0 0 40px; width: 40px; height: 40px; border-radius: 13px; }
 .brand strong, .provider-button strong, .provider-button small { display: block; }
@@ -40,29 +40,8 @@ button { cursor: pointer; }
 .google-mark { color: #3974de; background: #e8f0fe; }
 .ms-mark { color: #7657c7; background: #f0ecff; }
 .quiet-button { border: 0; padding: 7px 0; color: #66738b; background: transparent; font-size: 11px; }
-.toolbar-upload {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  flex: 0 1 auto;
-  flex-wrap: nowrap;
-  gap: 8px;
-  margin-left: auto;
-  min-width: 0;
-}
-.upload-provider-select {
-  min-width: 200px;
-  max-width: min(360px, 36vw);
-  width: max-content;
-  color: #43516a;
-  cursor: pointer;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.toolbar-upload .button-primary {
-  flex: 0 0 auto;
-  box-shadow: 0 4px 12px #496bea24;
-}
+.top-actions { display: flex; flex: 0 0 auto; width: auto; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 9px; }
+.upload-provider-select { min-width: 135px; color: #43516a; cursor: pointer; }
 .button { min-height: 38px; border: 1px solid transparent; border-radius: 9px; padding: 0 14px; font-size: 12px; font-weight: 650; }
 .button:disabled { cursor: not-allowed; opacity: .48; }
 .button-primary { color: #fff; background: #496bea; box-shadow: 0 5px 13px #496bea2b; }
@@ -71,6 +50,18 @@ button { cursor: pointer; }
 .button-danger:hover:not(:disabled) { background: #9f3943; }
 .button-outline { border-color: #dfe4ed; color: #43516a; background: #fff; }
 .button-outline:hover:not(:disabled) { border-color: #aebbe2; background: #f9faff; }
+.button-danger-soft { border-color: #f0d0d3; color: #a44952; background: #fff; }
+.button-danger-soft:hover:not(:disabled) { border-color: #e5a8ae; background: #fff5f6; }
+.sort-control { display: inline-flex; align-items: center; }
+.sort-select {
+  min-width: 118px;
+  max-width: 150px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 10px;
+  color: #43516a;
+  cursor: pointer;
+}
 .workspace { border: 1px solid #e7ebf2; border-radius: 14px; background: #fff; box-shadow: 0 8px 30px #22365508; }
 .workspace-heading { display: grid; gap: 9px; padding: 16px 20px; border-bottom: 1px solid #edf0f5; }
 .breadcrumbs, .table-footer { display: flex; align-items: center; }
@@ -175,8 +166,8 @@ dialog#downloadOptionsDialog { overflow: auto; }
   .main { padding: 24px 20px; }
   .topbar-first-row { display: flex; flex-wrap: wrap; }
   .provider-list { flex: 1 1 440px; width: auto; }
+  .top-actions { margin-left: auto; }
   .row-actions button, .row-actions a { padding-inline: 3px; }
-  .upload-provider-select { max-width: min(280px, 42vw); }
 }
 @media (max-width: 680px) {
   .search input, .upload-folder-fields input, .share-link-row input { font-size: 16px; }
@@ -193,36 +184,18 @@ dialog#downloadOptionsDialog { overflow: auto; }
   .provider-button small { max-width: 100%; font-size: 9px; }
   .provider-button .storage-info { font-size: 9px; }
   .provider-mark { flex-basis: 25px; width: 25px; height: 25px; font-size: 12px; }
+  .top-actions { flex: 0 0 auto; width: 100%; justify-content: space-between; gap: 7px; margin: 0; }
+  .top-actions .button { flex: 1 1 auto; }
+  .upload-provider-select { min-width: 0; }
   .button { min-height: 35px; padding-inline: 10px; font-size: 11px; }
   .workspace-heading { padding: 13px; }
-  .toolbar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; justify-content: stretch; }
+  .toolbar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
   .toolbar .search { grid-column: span 2; width: 100%; max-width: none; min-width: 0; }
   .search input { width: 100%; min-width: 0; }
+  .toolbar { justify-content: stretch; }
   .toolbar .button { width: 100%; min-width: 0; padding: 0 4px; }
   .toolbar .icon-button { width: 36px; justify-self: center; padding: 0; }
   .toolbar .navigation-actions { grid-column: span 2; justify-content: flex-end; }
-  .toolbar-upload {
-    grid-column: 1 / -1;
-    margin-left: 0;
-    margin-top: 2px;
-    width: 100%;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 8px;
-  }
-  .toolbar-upload .upload-provider-select {
-    width: 100%;
-    min-width: 0;
-    max-width: none;
-    height: 36px;
-  }
-  .toolbar-upload .button-primary {
-    width: auto;
-    min-width: 7.5rem;
-    padding-inline: 12px;
-    white-space: nowrap;
-  }
   .file-table-wrap { min-height: 240px; overflow: visible; }
   table { width: 100%; min-width: 0; border-collapse: separate; border-spacing: 0; }
   thead { display: none; }
