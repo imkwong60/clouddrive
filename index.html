@@ -22,6 +22,11 @@
           <nav class="provider-list" id="providerList" aria-label="雲端帳戶">
             <!-- 帳戶按鈕由 app.js 依 state.providers 陣列動態產生 -->
           </nav>
+          <div class="top-actions">
+            <select class="button button-outline upload-provider-select" id="uploadProviderSelect" aria-label="上傳至雲端" hidden></select>
+            <button class="button button-primary" id="uploadButton" type="button" disabled>＋ 上傳檔案</button>
+            <input id="filePicker" type="file" multiple hidden>
+          </div>
         </div>
       </header>
       <section class="workspace">
@@ -33,15 +38,20 @@
             <button class="button button-outline" id="selectAllButton" type="button" disabled>全選</button>
             <button class="button button-outline" id="clearSelectionButton" type="button" disabled>全不選</button>
             <button class="button button-outline" id="downloadSelectedButton" type="button" disabled>下載所選</button>
+            <button class="button button-outline button-danger-soft" id="deleteSelectedButton" type="button" disabled title="刪除所選">🗑 刪除</button>
             <button class="button button-outline" id="newFolderButton" type="button" disabled>＋ 新資料夾</button>
+            <label class="sort-control">
+              <span class="sr-only">排序</span>
+              <select id="sortSelect" class="button button-outline sort-select" aria-label="排序方式">
+                <option value="type">排序：類型</option>
+                <option value="name">排序：名稱</option>
+                <option value="date">排序：修改時間</option>
+                <option value="size">排序：大小</option>
+              </select>
+            </label>
             <div class="navigation-actions">
               <button class="icon-button" id="backButton" type="button" aria-label="返回上一頁" title="返回上一頁" disabled>←</button>
               <button class="icon-button" id="refreshButton" type="button" aria-label="重新整理" title="重新整理">↻</button>
-            </div>
-            <div class="toolbar-upload">
-              <select class="button button-outline upload-provider-select" id="uploadProviderSelect" aria-label="上傳至雲端" hidden></select>
-              <button class="button button-primary" id="uploadButton" type="button" disabled>＋ 上傳檔案</button>
-              <input id="filePicker" type="file" multiple hidden>
             </div>
           </div>
           <p id="fileSummary" hidden></p>
