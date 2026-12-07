@@ -99,6 +99,11 @@
       <video id="previewVideo" playsinline crossorigin="use-credentials" hidden></video>
       <audio id="previewAudio" crossorigin="use-credentials" hidden></audio>
       <iframe id="previewPdf" class="preview-pdf" title="PDF 預覽" hidden></iframe>
+      <iframe id="previewDocFrame" class="preview-office preview-docx" title="Word 預覽" sandbox hidden></iframe>
+      <div id="previewSheet" class="preview-office preview-sheet" hidden>
+        <div class="sheet-tabs" id="sheetTabs" role="tablist" aria-label="工作表"></div>
+        <div class="sheet-scroll" id="sheetScroll"></div>
+      </div>
     </div>
     <p id="previewMessage"></p>
     <div class="preview-actions">
