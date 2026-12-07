@@ -677,9 +677,38 @@
     };
   }
 
+  // 類型篩選會同時查多個副檔名；分頁 token 以 JSON 記錄每個副檔名各自的下一頁。
+  async function requestAccountListMulti(accountId, folderId, queries, pageToken = "") {
+    if (queries.length <= 1) return requestAccountList(accountId, folderId, queries[0] || "", pageToken);
+    let tokens = {};
+    if (pageToken) {
+      try { tokens = JSON.parse(pageToken) || {}; } catch (error) { tokens = {}; }
+    }
+    const active = pageToken ? queries.filter((query) => tokens[query]) : queries;
+    const settled = await Promise.allSettled(
+      active.map((query) => requestAccountList(accountId, folderId, query, pageToken ? tokens[query] : ""))
+    );
+    const fulfilled = settled.filter((result) => result.status === "fulfilled");
+    if (!fulfilled.length) throw settled[0].reason;
+    const seen = new Set();
+    const items = [];
+    const next = {};
+    settled.forEach((result, index) => {
+      if (result.status !== "fulfilled") return;
+      result.value.items.forEach((item) => {
+        if (seen.has(item.id)) return;
+        seen.add(item.id);
+        items.push(item);
+      });
+      if (result.value.nextPageToken) next[active[index]] = result.value.nextPageToken;
+    });
+    return { items, nextPageToken: Object.keys(next).length ? JSON.stringify(next) : null };
+  }
+
   async function loadFiles(options = {}) {
     const loadId = ++state.loadId;
     const listQuery = effectiveListQuery();
+    const listQueries = effectiveListQueries();
     const view = {
       viewAccountId: state.viewAccountId,
       folderId: state.folderId,
@@ -730,10 +759,10 @@
         try {
           return {
             account,
-            page: await requestAccountList(
+            page: await requestAccountListMulti(
               account.id,
               listFolderId,
-              listQuery,
+              listQueries,
               options.more ? state.nextPageToken[account.id] : ""
             )
           };
@@ -775,12 +804,9 @@
       const totalPagesAvailable = Object.values(state.nextPageToken).some(Boolean);
       ui.loadMore.hidden = !totalPagesAvailable;
       const isSearchLike = Boolean(listQuery);
-      ui.summary.textContent = (isSearchLike ? "搜尋結果" : "目前資料夾") + " · " + state.items.length + " 項";
-      ui.summary.hidden = false;
-      if (!state.typeFilter) {
-        ui.resultCount.textContent = state.items.length + " 個項目";
-      }
       const visibleCount = getVisibleItems().length;
+      ui.summary.textContent = (isSearchLike ? "搜尋結果" : "目前資料夾") + " · " + visibleCount + " 項";
+      ui.summary.hidden = false;
       if (!state.items.length) {
         showPanel(
           isSearchLike ? "找不到符合的檔案" : "這裡目前是空的",
@@ -792,6 +818,13 @@
           listQuery
             ? "已依類型關鍵字搜尋；可改搜尋副檔名（例如 .mp3、.mp4）或清除類型篩選。"
             : "目前資料夾／頁面沒有此類型。可搜尋副檔名，或開啟其他資料夾。"
+        );
+      } else if (visibleCount === 0) {
+        showPanel(
+          "找不到名稱符合的檔案",
+          searchTerms().length
+            ? "雲端回傳了 " + state.items.length + " 筆結果，但檔名都不含「" + state.search + "」。可按「載入更多」或換個關鍵字。"
+            : "目前項目的大小未知或為 0，已隱藏。"
         );
       } else {
         ui.panel.hidden = true;
@@ -840,14 +873,13 @@
           renderItems();
           ui.summary.textContent = "離線快取 · " + state.items.length + " 項";
           ui.summary.hidden = false;
-          if (!state.typeFilter) {
-            ui.resultCount.textContent = state.items.length + " 個項目";
-          }
           ui.loadMore.hidden = true;
           setNotice("目前離線，這是 " + new Date(cached.savedAt).toLocaleString() + " 的快取清單。", "offline");
           if (!state.items.length) showPanel("離線快取是空的", "重新連線並開啟此資料夾後，清單才會儲存供離線查看。");
           else if (state.typeFilter && getVisibleItems().length === 0) {
             showPanel("離線快取中沒有「" + state.typeFilter + "」類型", "連線後重新篩選可取得較新結果。");
+          } else if (getVisibleItems().length === 0) {
+            showPanel("離線快取中沒有符合的檔案", "連線後重新搜尋可取得較新結果。");
           } else {
             ui.panel.hidden = true;
           }
@@ -934,18 +966,29 @@
   // When only a type filter is active (no user search), query the API with common
   // extensions so results are not limited to the current folder page.
   // Leading dot matches the search behaviour that already works in this app (.mp3).
+  const TYPE_FILTER_EXTENSIONS = {
+    "圖片": ["jpg", "jpeg", "png", "gif", "webp", "heic", "bmp", "svg", "tif", "avif"],
+    "影片": ["mp4", "mov", "mkv", "avi", "webm", "m4v", "wmv", "3gp"],
+    "音訊": ["mp3", "m4a", "wav", "flac", "aac", "ogg", "opus"],
+    "ZIP": ["zip", "rar", "7z", "tar", "gz"],
+    "PDF": ["pdf"],
+    "文件": ["docx", "doc", "txt", "md", "rtf", "odt"],
+    "試算表": ["xlsx", "xls", "csv", "ods"],
+    "簡報": ["pptx", "ppt", "odp"]
+  };
+
+  // 每個副檔名各查一次再合併（Drive / OneDrive 一次只能搜一個關鍵字）。
+  function typeFilterQueries(type) {
+    return (TYPE_FILTER_EXTENSIONS[type] || []).map((extension) => "." + extension);
+  }
+
   function typeFilterSearchQuery(type) {
-    switch (type) {
-      case "圖片": return ".jpg";
-      case "影片": return ".mp4";
-      case "音訊": return ".mp3";
-      case "ZIP": return ".zip";
-      case "PDF": return ".pdf";
-      case "文件": return ".docx";
-      case "試算表": return ".xlsx";
-      case "簡報": return ".pptx";
-      default: return "";
-    }
+    return typeFilterQueries(type).join(" ");
+  }
+
+  function effectiveListQueries() {
+    const userQuery = String(state.search || "").trim();
+    return userQuery ? [userQuery] : typeFilterQueries(state.typeFilter);
   }
 
   function effectiveListQuery() {
@@ -984,8 +1027,26 @@
     return Number.isFinite(n) && n > 0;
   }
 
+  function normalizeSearchText(value) {
+    return String(value || "").normalize("NFKC").toLocaleLowerCase();
+  }
+
+  // 雲端 API 的 q 參數可能做全文／斷詞搜尋（例如 "search.txt" 會被拆成 search 與 txt），
+  // 所以前端再以「檔名必須包含每個關鍵字」過濾一次，避免出現無關檔案。
+  // 只在使用者自己輸入搜尋字時過濾；類型篩選自動帶入的 .jpg 等關鍵字不受影響。
+  function searchTerms() {
+    return normalizeSearchText(state.search).split(/\s+/).filter(Boolean);
+  }
+
   function getVisibleItems() {
     let items = state.items.filter(hasDisplayableSize);
+    const terms = searchTerms();
+    if (terms.length) {
+      items = items.filter((item) => {
+        const name = normalizeSearchText(item.name);
+        return terms.every((term) => name.includes(term));
+      });
+    }
     if (state.typeFilter) {
       items = items.filter((item) => fileCategory(item) === state.typeFilter);
     }
@@ -1009,7 +1070,7 @@
   function renderItems() {
     ui.rows.replaceChildren();
     const visible = getVisibleItems();
-    if (state.typeFilter) {
+    if (state.typeFilter || searchTerms().length) {
       ui.resultCount.textContent = visible.length + " / " + state.items.length + " 個項目";
     } else {
       ui.resultCount.textContent = state.items.length ? state.items.length + " 個項目" : "—";
@@ -1118,7 +1179,7 @@
       ui.rows.append(row);
     }
     updateSelection();
-    ui.panel.hidden = state.items.length > 0;
+    ui.panel.hidden = visible.length > 0;
   }
 
   function updateBreadcrumbs() {
@@ -3044,7 +3105,15 @@
   });
   $("#refreshButton").addEventListener("click", () => loadFiles());
   $("#loadMoreButton").addEventListener("click", () => loadFiles({ more: true }));
-  ui.search.addEventListener("input", () => {
+  let searchComposing = false;
+  ui.search.addEventListener("compositionstart", () => { searchComposing = true; });
+  ui.search.addEventListener("compositionend", () => {
+    searchComposing = false;
+    ui.search.dispatchEvent(new Event("input"));
+  });
+  ui.search.addEventListener("input", (event) => {
+    // 注音／拼音／倉頡輸入選字中不要送出搜尋，否則會用「ㄅㄠ」之類的半成品去查。
+    if (searchComposing || (event && event.isComposing)) return;
     window.clearTimeout(ui.search.timer);
     ui.search.timer = window.setTimeout(() => {
       state.search = ui.search.value.trim();
