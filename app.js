@@ -36,7 +36,9 @@
     storage: {},
     sortBy: "type",
     sortDir: 1,
-    typeFilter: ""
+    typeFilter: "",
+    albumMode: false,
+    albumSelecting: false
   };
   const $ = (selector) => document.querySelector(selector);
   const ui = {
@@ -125,7 +127,11 @@
     downloadProgressBar: $("#downloadProgressBar"),
     confirmDownload: $("#confirmDownloadButton"),
     cancelDownload: $("#cancelDownloadOptions"),
-    downloadZipLink: $("#downloadZipLink")
+    downloadZipLink: $("#downloadZipLink"),
+    albumModeButton: $("#albumModeButton"),
+    albumGrid: $("#albumGrid"),
+    fileTable: $("#fileTable") || document.querySelector("table.file-table") || document.querySelector(".file-table"),
+    toolbarExtra: $("#toolbarExtra")
   };
   const previewZoom = {
     scale: 1,
@@ -140,6 +146,9 @@
   let accountPress = null;
   let suppressAccountClick = false;
   let suppressAccountPointerId = null;
+  let albumPress = null;
+  let suppressAlbumClick = false;
+  let suppressAlbumPointerId = null;
 
   function openDb() {
     return new Promise((resolve, reject) => {
@@ -611,7 +620,13 @@
       if (!optionIds.includes(state.uploadAccountId)) state.uploadAccountId = optionIds[0] || "";
       ui.uploadProvider.value = state.uploadAccountId;
     }
-    ui.newFolder.disabled = state.viewAccountId === "all" || !currentAccount;
+    ui.newFolder.disabled = state.albumMode || state.viewAccountId === "all" || !currentAccount;
+    if (ui.albumModeButton) {
+      ui.albumModeButton.classList.toggle("active", state.albumMode);
+      ui.albumModeButton.setAttribute("aria-pressed", state.albumMode ? "true" : "false");
+    }
+    document.body.classList.toggle("album-mode", state.albumMode);
+    document.body.classList.toggle("album-selecting", state.albumMode && state.albumSelecting);
     renderProviderList();
   }
 
@@ -624,8 +639,174 @@
   function setLoading(loading) {
     state.loading = loading;
     ui.loading.hidden = !loading;
-    ui.rows.hidden = loading;
+    if (state.albumMode) {
+      if (ui.rows) ui.rows.hidden = true;
+      if (ui.fileTable) ui.fileTable.hidden = true;
+      if (ui.albumGrid) ui.albumGrid.hidden = loading;
+    } else {
+      if (ui.rows) ui.rows.hidden = loading;
+      if (ui.fileTable) ui.fileTable.hidden = false;
+      if (ui.albumGrid) ui.albumGrid.hidden = true;
+    }
     if (loading) ui.panel.hidden = true;
+  }
+
+  function enterAlbumMode() {
+    if (state.albumMode) return;
+    state.albumMode = true;
+    state.albumSelecting = false;
+    state.viewAccountId = "all";
+    state.folderId = "root";
+    state.folderName = "";
+    state.breadcrumbs = [];
+    state.search = "";
+    state.typeFilter = "圖片";
+    state.sortBy = "date";
+    state.sortDir = -1;
+    state.selected.clear();
+    state.nextPageToken = null;
+    if (ui.search) ui.search.value = "";
+    if (ui.typeFilterSelect) ui.typeFilterSelect.value = "圖片";
+    if (ui.sortSelect) ui.sortSelect.value = "date";
+    updateHeader();
+    updateBreadcrumbs();
+    updateSelection();
+    loadFiles();
+  }
+
+  function exitAlbumMode() {
+    if (!state.albumMode) return;
+    state.albumMode = false;
+    state.albumSelecting = false;
+    state.typeFilter = "";
+    state.sortBy = "type";
+    state.sortDir = 1;
+    state.selected.clear();
+    state.nextPageToken = null;
+    if (ui.typeFilterSelect) ui.typeFilterSelect.value = "";
+    if (ui.sortSelect) ui.sortSelect.value = "type";
+    updateHeader();
+    updateSelection();
+    loadFiles();
+  }
+
+  function toggleAlbumMode() {
+    if (state.albumMode) exitAlbumMode();
+    else enterAlbumMode();
+  }
+
+  function isImageItem(item) {
+    return item && !item.isFolder && fileCategory(item) === "圖片";
+  }
+
+  function getAlbumItems() {
+    return getVisibleItems().filter(isImageItem);
+  }
+
+  function renderAlbumGrid() {
+    if (!ui.albumGrid) return;
+    const items = getAlbumItems();
+    ui.albumGrid.replaceChildren();
+    if (!items.length) {
+      ui.albumGrid.hidden = state.loading;
+      return;
+    }
+    const frag = document.createDocumentFragment();
+    for (const item of items) {
+      const account = findAccount(item.accountId) || { provider: item.provider, id: item.accountId };
+      const key = selectionKey(item.accountId, item.id);
+      const selected = state.selected.has(key);
+
+      const card = document.createElement("article");
+      card.className = "album-card" + (selected ? " selected" : "");
+      card.dataset.id = item.id;
+      card.dataset.accountId = item.accountId;
+      card.dataset.provider = account.provider || item.provider || "";
+      card.dataset.select = key;
+      card.tabIndex = 0;
+      card.setAttribute("role", "button");
+      card.setAttribute("aria-label", item.name);
+
+      const media = document.createElement("div");
+      media.className = "album-card-media";
+
+      if (item.thumbnailUrl) {
+        const img = document.createElement("img");
+        img.src = item.thumbnailUrl;
+        img.alt = "";
+        img.loading = "lazy";
+        img.decoding = "async";
+        img.addEventListener("error", () => {
+          media.classList.add("no-thumb");
+          img.remove();
+        }, { once: true });
+        media.append(img);
+      } else {
+        media.classList.add("no-thumb");
+        media.textContent = "🖼";
+      }
+
+      const check = document.createElement("span");
+      check.className = "album-check";
+      check.setAttribute("aria-hidden", "true");
+      check.textContent = selected ? "✓" : "";
+
+      const meta = document.createElement("div");
+      meta.className = "album-card-meta";
+      const name = document.createElement("strong");
+      name.className = "album-card-name";
+      name.textContent = item.name;
+      const cloud = document.createElement("small");
+      cloud.className = "album-card-cloud";
+      cloud.textContent = accountButtonLabel(account) || providerLabel(item.provider);
+      meta.append(name, cloud);
+
+      card.append(media, check, meta);
+      frag.append(card);
+    }
+    ui.albumGrid.append(frag);
+    ui.albumGrid.hidden = false;
+    if (ui.rows) ui.rows.hidden = true;
+    if (ui.fileTable) ui.fileTable.hidden = true;
+  }
+
+  function setAlbumSelecting(on) {
+    state.albumSelecting = Boolean(on);
+    document.body.classList.toggle("album-selecting", state.albumMode && state.albumSelecting);
+    if (!state.albumSelecting) {
+      // keep selection until cleared; only exit selection mode
+    }
+    updateSelection();
+  }
+
+  function toggleAlbumCardSelection(card) {
+    if (!card) return;
+    const key = card.dataset.select;
+    if (!key) return;
+    if (state.selected.has(key)) {
+      state.selected.delete(key);
+      card.classList.remove("selected");
+      const check = card.querySelector(".album-check");
+      if (check) check.textContent = "";
+    } else {
+      const item = state.items.find((entry) => entry.id === card.dataset.id && entry.accountId === card.dataset.accountId);
+      if (item) {
+        state.selected.set(key, {
+          id: item.id,
+          accountId: item.accountId,
+          provider: item.provider || card.dataset.provider || "",
+          name: item.name,
+          isFolder: false,
+          size: Number(item.size) || 0
+        });
+        card.classList.add("selected");
+        const check = card.querySelector(".album-check");
+        if (check) check.textContent = "✓";
+      }
+    }
+    if (state.selected.size === 0) setAlbumSelecting(false);
+    else setAlbumSelecting(true);
+    updateSelection();
   }
 
   function resolveAccountMeta(accountId) {
@@ -1070,6 +1251,23 @@
   function renderItems() {
     ui.rows.replaceChildren();
     const visible = getVisibleItems();
+    if (state.albumMode) {
+      const albumItems = visible.filter(isImageItem);
+      ui.resultCount.textContent = albumItems.length
+        ? albumItems.length + " 張圖片／GIF"
+        : (state.loading ? "載入中…" : "—");
+      if (ui.summary) {
+        ui.summary.textContent = "相簿模式 · 所有雲端的圖片與 GIF";
+        ui.summary.hidden = false;
+      }
+      renderAlbumGrid();
+      updateSelection();
+      ui.panel.hidden = albumItems.length > 0 || state.loading;
+      return;
+    }
+    if (ui.albumGrid) ui.albumGrid.hidden = true;
+    if (ui.fileTable) ui.fileTable.hidden = false;
+    if (ui.rows) ui.rows.hidden = false;
     if (state.typeFilter || searchTerms().length) {
       ui.resultCount.textContent = visible.length + " / " + state.items.length + " 個項目";
     } else {
@@ -1493,20 +1691,28 @@
   }
 
   function updateSelection() {
-    // Rebuild selection from currently rendered checkboxes + keep keys still checked
-    const checkedKeys = new Set();
-    ui.rows.querySelectorAll("[data-select]").forEach((checkbox) => {
-      const key = checkbox.dataset.select;
-      if (checkbox.checked) {
-        checkedKeys.add(key);
-        const item = selectedItemFromCheckbox(checkbox);
-        if (item) state.selected.set(key, item);
-      } else {
-        state.selected.delete(key);
-      }
-    });
+    if (!state.albumMode) {
+      // Rebuild selection from currently rendered checkboxes + keep keys still checked
+      ui.rows.querySelectorAll("[data-select]").forEach((checkbox) => {
+        const key = checkbox.dataset.select;
+        if (checkbox.checked) {
+          const item = selectedItemFromCheckbox(checkbox);
+          if (item) state.selected.set(key, item);
+        } else {
+          state.selected.delete(key);
+        }
+      });
+    } else if (ui.albumGrid) {
+      ui.albumGrid.querySelectorAll(".album-card").forEach((card) => {
+        const key = card.dataset.select;
+        const selected = state.selected.has(key);
+        card.classList.toggle("selected", selected);
+        const check = card.querySelector(".album-check");
+        if (check) check.textContent = selected ? "✓" : "";
+      });
+    }
     ui.selectionCount.textContent = String(state.selected.size);
-    const visible = getVisibleItems();
+    const visible = state.albumMode ? getAlbumItems() : getVisibleItems();
     const allVisibleSelected = visible.length > 0 && visible.every((item) => state.selected.has(selectionKey(item.accountId, item.id)));
     ui.selectAll.disabled = visible.length === 0 || allVisibleSelected;
     ui.clearSelection.disabled = state.selected.size === 0;
@@ -1515,7 +1721,7 @@
       ui.deleteSelected.disabled = state.uploading || state.downloading || state.selected.size === 0;
     }
     const accountIds = new Set(Array.from(state.selected.values()).map((item) => item.accountId));
-    const movable = accountIds.size === 1 && state.viewAccountId !== "all" && accountIds.has(state.viewAccountId);
+    const movable = !state.albumMode && accountIds.size === 1 && state.viewAccountId !== "all" && accountIds.has(state.viewAccountId);
     ui.move.disabled = !movable || state.selected.size === 0 || !findAccount(state.viewAccountId);
   }
 
@@ -1551,7 +1757,8 @@
   }
 
   function selectAllLoaded() {
-    for (const item of getVisibleItems()) {
+    const source = state.albumMode ? getAlbumItems() : getVisibleItems();
+    for (const item of source) {
       state.selected.set(selectionKey(item.accountId, item.id), {
         id: item.id,
         accountId: item.accountId,
@@ -1561,13 +1768,29 @@
         size: Number(item.size) || 0
       });
     }
-    ui.rows.querySelectorAll("[data-select]").forEach((checkbox) => { checkbox.checked = true; });
+    if (state.albumMode) {
+      setAlbumSelecting(true);
+      renderAlbumGrid();
+    } else {
+      ui.rows.querySelectorAll("[data-select]").forEach((checkbox) => { checkbox.checked = true; });
+    }
     updateSelection();
   }
 
   function clearSelection() {
     state.selected.clear();
-    ui.rows.querySelectorAll("[data-select]").forEach((checkbox) => { checkbox.checked = false; });
+    if (state.albumMode) {
+      setAlbumSelecting(false);
+      if (ui.albumGrid) {
+        ui.albumGrid.querySelectorAll(".album-card").forEach((card) => {
+          card.classList.remove("selected");
+          const check = card.querySelector(".album-check");
+          if (check) check.textContent = "";
+        });
+      }
+    } else {
+      ui.rows.querySelectorAll("[data-select]").forEach((checkbox) => { checkbox.checked = false; });
+    }
     updateSelection();
   }
 
@@ -1699,6 +1922,8 @@
 
   let previewPlayer = null;
   let previewToken = 0;
+  let previewCurrentItem = null;
+  let previewSwipe = null;
 
   function destroyPreviewPlayer() {
     if (!previewPlayer) return;
@@ -1723,6 +1948,8 @@
   }
 
   function stopPreviewMedia() {
+    previewCurrentItem = null;
+    previewSwipe = null;
     destroyPreviewPlayer();
     stripPlyrWrappers();
     if (ui.previewVideo) {
@@ -1953,6 +2180,7 @@
   }
 
   function preview(item) {
+    previewCurrentItem = item || null;
     const category = fileCategory(item);
     const office = officeKind(item);
     const isImage = category === "圖片";
@@ -2014,6 +2242,31 @@
     }
 
     ui.preview.showModal();
+  }
+
+
+  function getPreviewImageList() {
+    if (state.albumMode) return getAlbumItems();
+    return getVisibleItems().filter(isImageItem);
+  }
+
+  function findPreviewImageIndex(item) {
+    if (!item) return -1;
+    const list = getPreviewImageList();
+    return list.findIndex((entry) => entry.id === item.id && entry.accountId === item.accountId);
+  }
+
+  function previewAdjacentImage(delta) {
+    if (!previewCurrentItem) return false;
+    if (previewZoom.scale > MIN_PREVIEW_SCALE + 0.01) return false;
+    const list = getPreviewImageList();
+    if (list.length < 2) return false;
+    const index = findPreviewImageIndex(previewCurrentItem);
+    if (index < 0) return false;
+    const next = list[(index + delta + list.length) % list.length];
+    if (!next || (next.id === previewCurrentItem.id && next.accountId === previewCurrentItem.accountId)) return false;
+    preview(next);
+    return true;
   }
 
   function applyPreviewZoom() {
@@ -2078,7 +2331,17 @@
         translateX: previewZoom.x,
         translateY: previewZoom.y
       };
+      if (previewZoom.scale <= MIN_PREVIEW_SCALE + 0.01) {
+        previewSwipe = {
+          pointerId: event.pointerId,
+          x: event.clientX,
+          y: event.clientY
+        };
+      } else {
+        previewSwipe = null;
+      }
     } else if (previewZoom.pointers.size === 2) {
+      previewSwipe = null;
       const points = Array.from(previewZoom.pointers.values());
       const center = pointerCenter(points[0], points[1]);
       previewZoom.pinch = {
@@ -2113,6 +2376,7 @@
   }
 
   function onPreviewPointerUp(event) {
+    const swipe = previewSwipe && previewSwipe.pointerId === event.pointerId ? previewSwipe : null;
     previewZoom.pointers.delete(event.pointerId);
     previewZoom.pinch = null;
     if (previewZoom.pointers.size === 1) {
@@ -2127,6 +2391,16 @@
     } else {
       previewZoom.drag = null;
     }
+    if (swipe && previewZoom.scale <= MIN_PREVIEW_SCALE + 0.01) {
+      const dx = event.clientX - swipe.x;
+      const dy = event.clientY - swipe.y;
+      const absX = Math.abs(dx);
+      const absY = Math.abs(dy);
+      if (absX > 56 && absX > absY * 1.35) {
+        previewAdjacentImage(dx < 0 ? 1 : -1);
+      }
+    }
+    if (!previewSwipe || previewSwipe.pointerId === event.pointerId) previewSwipe = null;
   }
 
   function zoomPreviewBy(factor) {
@@ -2885,6 +3159,8 @@
     state.search = "";
     state.nextPageToken = null;
     state.selected.clear();
+    state.albumSelecting = false;
+    if (state.albumMode) state.typeFilter = "圖片";
     ui.search.value = "";
     updateHeader();
     updateBreadcrumbs();
@@ -3056,6 +3332,81 @@
   ui.clearSelection.addEventListener("click", clearSelection);
   ui.downloadSelected.addEventListener("click", openSelectedDownloadOptions);
   if (ui.deleteSelected) ui.deleteSelected.addEventListener("click", () => { deleteSelectedItems(); });
+  if (ui.albumModeButton) {
+    ui.albumModeButton.addEventListener("click", () => toggleAlbumMode());
+  }
+  if (ui.albumGrid) {
+    ui.albumGrid.addEventListener("click", (event) => {
+      const card = event.target.closest(".album-card");
+      if (!card || !ui.albumGrid.contains(card)) return;
+      if (suppressAlbumClick) {
+        suppressAlbumClick = false;
+        event.preventDefault();
+        return;
+      }
+      if (state.albumSelecting) {
+        toggleAlbumCardSelection(card);
+        return;
+      }
+      const item = state.items.find((entry) => entry.id === card.dataset.id && entry.accountId === card.dataset.accountId);
+      if (item) preview(item);
+    });
+    ui.albumGrid.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      const card = event.target.closest(".album-card");
+      if (!card) return;
+      if (albumPress) window.clearTimeout(albumPress.timer);
+      const press = {
+        pointerId: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+        card,
+        timer: 0
+      };
+      press.timer = window.setTimeout(() => {
+        if (albumPress !== press) return;
+        albumPress = null;
+        suppressAlbumClick = true;
+        suppressAlbumPointerId = press.pointerId;
+        window.setTimeout(() => {
+          if (suppressAlbumPointerId === press.pointerId) {
+            suppressAlbumClick = false;
+            suppressAlbumPointerId = null;
+          }
+        }, 800);
+        setAlbumSelecting(true);
+        if (!state.selected.has(card.dataset.select)) toggleAlbumCardSelection(card);
+        if (navigator.vibrate) try { navigator.vibrate(12); } catch (e) { /* ignore */ }
+      }, 520);
+      albumPress = press;
+    });
+    ui.albumGrid.addEventListener("contextmenu", (event) => {
+      const card = event.target.closest(".album-card");
+      if (!card) return;
+      event.preventDefault();
+      if (albumPress) {
+        window.clearTimeout(albumPress.timer);
+        albumPress = null;
+      }
+      setAlbumSelecting(true);
+      if (!state.selected.has(card.dataset.select)) toggleAlbumCardSelection(card);
+    });
+  }
+  document.addEventListener("pointermove", (event) => {
+    if (!albumPress || event.pointerId !== albumPress.pointerId) return;
+    if (Math.hypot(event.clientX - albumPress.x, event.clientY - albumPress.y) > 14) {
+      window.clearTimeout(albumPress.timer);
+      albumPress = null;
+    }
+  });
+  for (const eventName of ["pointerup", "pointercancel"]) {
+    document.addEventListener(eventName, (event) => {
+      if (albumPress && event.pointerId === albumPress.pointerId) {
+        window.clearTimeout(albumPress.timer);
+        albumPress = null;
+      }
+    });
+  }
   if (ui.sortSelect) {
     ui.sortSelect.value = state.sortBy;
     ui.sortSelect.addEventListener("change", () => {
@@ -3067,7 +3418,18 @@
   if (ui.typeFilterSelect) {
     ui.typeFilterSelect.value = state.typeFilter;
     ui.typeFilterSelect.addEventListener("change", () => {
-      state.typeFilter = ui.typeFilterSelect.value || "";
+      const next = ui.typeFilterSelect.value || "";
+      if (state.albumMode && next !== "圖片") {
+        // Leaving image filter exits album mode back to list view.
+        state.albumMode = false;
+        state.albumSelecting = false;
+        document.body.classList.remove("album-mode", "album-selecting");
+        if (ui.albumModeButton) {
+          ui.albumModeButton.classList.remove("active");
+          ui.albumModeButton.setAttribute("aria-pressed", "false");
+        }
+      }
+      state.typeFilter = next;
       state.selected.clear();
       // Type filter used to only hide rows in the current page, so audio/video
       // files outside the loaded folder never appeared. When a type maps to a
@@ -3079,6 +3441,7 @@
         state.breadcrumbs = [];
         updateBreadcrumbs();
       }
+      updateHeader();
       updateSelection();
       loadFiles();
     });
@@ -3199,6 +3562,16 @@
     updateHeader();
     updateUploadFolderOption();
   });
+
+  document.addEventListener("keydown", (event) => {
+    if (!ui.preview || !ui.preview.open) return;
+    if (event.key === "ArrowLeft") {
+      if (previewAdjacentImage(-1)) event.preventDefault();
+    } else if (event.key === "ArrowRight") {
+      if (previewAdjacentImage(1)) event.preventDefault();
+    }
+  });
+
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("./sw.js").catch((error) => console.error("Service worker registration failed:", error));
   }
